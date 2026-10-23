@@ -93,25 +93,25 @@ Messages are stored in `undo-fu-test--captured-messages'."
   "Key binding used for `undo-fu-disable-checkpoint' in tests.")
 (defconst undo-fu-test-key-redo-all [f8]
   "Key binding used for `undo-fu-only-redo-all' in tests.")
-(defconst undo-fu-test-key-keyboard-quit [f10]
-  "Key binding used for `undo-fu-test--keyboard-quit' in tests.")
+(defconst undo-fu-test-key-keyboard-quit [?\C-g]
+  "Key binding used for `keyboard-quit' in tests.")
 (defconst undo-fu-test-key-builtin-undo [?\C-/]
   "Key binding used for the built-in `undo' in tests.")
-
-(defun undo-fu-test--keyboard-quit ()
-  "Stand in for `keyboard-quit' in keyboard macros.
-
-Running `keyboard-quit' from a keyboard macro signals `quit', aborting the macro,
-so only set `this-command', seen as `last-command' by the next command in the macro."
-  (interactive)
-  (setq this-command 'keyboard-quit))
 
 (global-set-key undo-fu-test-key-undo 'undo-fu-only-undo)
 (global-set-key undo-fu-test-key-redo 'undo-fu-only-redo)
 (global-set-key undo-fu-test-key-disable-checkpoint 'undo-fu-disable-checkpoint)
 (global-set-key undo-fu-test-key-redo-all 'undo-fu-only-redo-all)
-(global-set-key undo-fu-test-key-keyboard-quit 'undo-fu-test--keyboard-quit)
+(global-set-key undo-fu-test-key-keyboard-quit 'keyboard-quit)
 (global-set-key undo-fu-test-key-builtin-undo 'undo)
+
+(defun undo-fu-test--keyboard-quit ()
+  "Run `keyboard-quit' as a command, catching the quit which aborts the keyboard macro.
+The next keyboard macro starts with `last-command' set to `keyboard-quit',
+since `this-command' is left set, as when the command loop continues after a quit."
+  (condition-case nil
+      (execute-kbd-macro undo-fu-test-key-keyboard-quit)
+    (quit nil)))
 
 (defmacro simulate-input (&rest keys)
   "Helper macro to simulate input using KEYS."
@@ -1257,8 +1257,8 @@ redo steps are unconstrained, continuing past the initial undo step."
       undo-fu-test-key-undo)
     (should (equal "aaa" (buffer-string)))
     (setq undo-fu-test--captured-messages nil)
-    ;; A single key-macro so `last-command' is `keyboard-quit' when the redo runs.
-    (execute-kbd-macro (vconcat undo-fu-test-key-keyboard-quit [?\C-u ?0] undo-fu-test-key-redo))
+    (undo-fu-test--keyboard-quit)
+    (execute-kbd-macro (vconcat [?\C-u ?0] undo-fu-test-key-redo))
     (should (equal "aaa" (buffer-string)))
     (should (member "Redo checkpoint stepped over!" undo-fu-test--captured-messages))
     (simulate-input
@@ -1501,8 +1501,8 @@ restoring the second word instead of skipping it."
       undo-fu-test-key-undo)
     (should (equal "aaa" (buffer-string)))
     (setq undo-fu-test--captured-messages nil)
-    ;; A single key-macro so `last-command' is `keyboard-quit' when the undo runs.
-    (execute-kbd-macro (vconcat undo-fu-test-key-keyboard-quit [?\C-u ?0] undo-fu-test-key-undo))
+    (undo-fu-test--keyboard-quit)
+    (execute-kbd-macro (vconcat [?\C-u ?0] undo-fu-test-key-undo))
     (should (equal "aaa" (buffer-string)))
     (should (member "Undo checkpoint ignored!" undo-fu-test--captured-messages))
     (simulate-input
