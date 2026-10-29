@@ -922,7 +922,9 @@ USER means to show the instance details for the logged in user.
 BRIEF means to show fewer details.
 INSTANCE is an instance domain name.
 SERVER, a keyword, should be the name of a non-masto server, e.g.
-:misskey, :lemmy."
+:misskey, :lemmy.
+You can also view the software an instance uses by calling
+`mastodon-tl-nodeinfo-for-toot' on a toot."
   (interactive)
   (if user
       (let ((response (mastodon-views--get-own-instance)))
