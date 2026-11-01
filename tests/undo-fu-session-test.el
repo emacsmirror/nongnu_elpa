@@ -44,6 +44,17 @@
            ,@body)
        (delete-directory ,temp-dir t))))
 
+(defmacro undo-fu-session-test--with-file-buffer (filename &rest body)
+  "Run BODY in a buffer visiting FILENAME, recovering its undo data.
+The buffer is killed afterwards, discarding unsaved changes."
+  (declare (indent 1))
+  `(with-current-buffer (find-file-noselect ,filename)
+     (unwind-protect
+         (progn
+           ,@body)
+       (set-buffer-modified-p nil)
+       (kill-buffer (current-buffer)))))
+
 
 ;; ---------------------------------------------------------------------------
 ;; Tests

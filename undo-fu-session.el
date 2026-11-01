@@ -540,11 +540,63 @@ Argument PENDING-LIST a `pending-undo-list' compatible list."
 ;; ---------------------------------------------------------------------------
 ;; Undo Session Compression Conversion Functionality
 
+(defun undo-fu-session--compression-convert (file-src file-dst)
+  "Write the contents of FILE-SRC to FILE-DST, keeping its modification time.
+The compression used for each file is based on its extension,
+the caller must enable `auto-compression-mode'."
+  (declare (important-return-value nil))
+  ;; NOTE: write to a temporary file which then replaces the destination.
+  ;; Writing to the destination directly would be simpler, however an error, quitting
+  ;; or killing Emacs could leave it partially written. While unlikely, the next update
+  ;; would then remove the source as stale, losing the only valid undo data.
+  (let ((file-tmp
+         (make-temp-file (expand-file-name "tmp-" (file-name-directory file-dst))
+                         nil
+                         ;; Needed to select the compression.
+                         (file-name-extension file-dst t)))
+        ;; There is no need for a lock-file as the name is unique.
+        (create-lockfiles nil))
+    (unwind-protect
+        (progn
+          (with-temp-buffer
+            (insert-file-contents file-src)
+            (write-region nil nil file-tmp nil 0))
+          ;; Keep the modification time, otherwise the destination would seem newer than
+          ;; any other file that converts to it, which would then be removed as stale.
+          ;; Also needed for `undo-fu-session-file-limit' to remove the oldest files.
+          (set-file-times file-tmp (file-attribute-modification-time (file-attributes file-src)))
+          (rename-file file-tmp file-dst t))
+      ;; Only exists if it wasn't renamed.
+      (when (file-exists-p file-tmp)
+        (delete-file file-tmp)))))
+
+(defun undo-fu-session--compression-update-file (file-src file-dst)
+  "Convert FILE-SRC to FILE-DST unless it's stale, then remove FILE-SRC.
+Return the file sizes as a cons cell (FILE-SRC . FILE-DST) or nil when stale."
+  (declare (important-return-value t))
+  ;; Convert when the destination is older or doesn't exist (the common case).
+  ;;
+  ;; Otherwise the source is stale, this happens when undo data is saved after
+  ;; changing the compression but before converting existing files.
+  ;; Converting would replace the newer undo data with data that fails to load
+  ;; (as it doesn't match the file), so only remove the source.
+  ;;
+  ;; This includes matching times, where the source was already converted
+  ;; but could not be removed.
+  (prog1 (when (file-newer-than-file-p file-src file-dst)
+           (undo-fu-session--compression-convert file-src file-dst)
+           (cons
+            (file-attribute-size (file-attributes file-src))
+            (file-attribute-size (file-attributes file-dst))))
+    (delete-file file-src)))
+
 (defun undo-fu-session--compression-update-impl ()
   "Use the current compression settings."
   (declare (important-return-value nil))
   (let ((count-complete 0)
         (count-pending 0)
+        (count-stale 0)
+        (file-index 0)
         (size-src 0)
         (size-dst 0)
 
@@ -571,43 +623,28 @@ Argument PENDING-LIST a `pending-undo-list' compatible list."
     (undo-fu-session--with-auto-compression-mode
       (dolist (file-src-full files-to-convert)
         (let ((file-dst-full (file-name-with-extension file-src-full ext-dst)))
+          (incf file-index)
           (message "File %d of %d: %s"
-                   (1+ count-complete)
+                   file-index
                    count-pending
                    (file-name-nondirectory file-dst-full))
           (condition-case-unless-debug err
-              (progn
-                (with-temp-buffer
-                  (insert-file-contents file-src-full)
-                  ;; Don't create lock-files for the following reasons:
-                  ;; - The file name may be too long and fail to lock (see #10).
-                  ;; - Locking is already handled by saving the file from which this undo-data
-                  ;;   is created so locking the undo-data is of limited use.
-                  ;; - Small but unnecessary overhead.
-                  ;;
-                  ;; Having said this, there is a theoretical possibility two emacs instances
-                  ;; could write undo-data at once. Nevertheless, the undo-data *must* be in
-                  ;; sync with the file that is written (matching hash & length),
-                  ;; so there is practically no benefit in writing a file that is "correct" with
-                  ;; respect to locking, when the undo-data doesn't match the file contents.
-                  ;; In summary, we would either have to lock both files at once, or locking
-                  ;; when writing undo data is close to useless.
-                  (let ((create-lockfiles nil))
-                    (write-region nil nil file-dst-full nil 0)))
-
-                (incf size-src (file-attribute-size (file-attributes file-src-full)))
-                (incf size-dst (file-attribute-size (file-attributes file-dst-full)))
-
-                (delete-file file-src-full)
-                (incf count-complete))
-
+              (let ((sizes (undo-fu-session--compression-update-file file-src-full file-dst-full)))
+                (cond
+                 (sizes
+                  (incf size-src (car sizes))
+                  (incf size-dst (cdr sizes))
+                  (incf count-complete))
+                 (t
+                  (incf count-stale))))
             (error
              (message "Error: %s" (error-message-string err)))))))
 
-    (message "Completed %d file(s) (size was %s, now %s)"
+    (message "Completed %d file(s) (size was %s, now %s), removed %d stale file(s)"
              count-complete
              (file-size-human-readable size-src)
-             (file-size-human-readable size-dst))))
+             (file-size-human-readable size-dst)
+             count-stale)))
 
 
 ;; ---------------------------------------------------------------------------
@@ -813,6 +850,19 @@ Argument PENDING-LIST a `pending-undo-list' compatible list."
             (prin1 content-header (current-buffer))
             (write-char ?\n (current-buffer))
             (prin1 content-data (current-buffer)))
+          ;; Don't create lock-files for the following reasons:
+          ;; - The file name may be too long and fail to lock (see #10).
+          ;; - Locking is already handled by saving the file from which this undo-data
+          ;;   is created so locking the undo-data is of limited use.
+          ;; - Small but unnecessary overhead.
+          ;;
+          ;; Having said this, there is a theoretical possibility two emacs instances
+          ;; could write undo-data at once. Nevertheless, the undo-data *must* be in
+          ;; sync with the file that is written (matching hash & length),
+          ;; so there is practically no benefit in writing a file that is "correct" with
+          ;; respect to locking, when the undo-data doesn't match the file contents.
+          ;; In summary, we would either have to lock both files at once, or locking
+          ;; when writing undo data is close to useless.
           (let ((create-lockfiles nil))
             (write-region nil nil undo-file nil 0))
           t)))))

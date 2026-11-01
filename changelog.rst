@@ -8,6 +8,7 @@ Change Log
   - Fix marker adjustments accumulating in saved undo data,
     growing with every session a file was edited in.
     This was most noticeable when aligning ``org-mode`` tables.
+  - Fix ``undo-fu-session-compression-update`` replacing newer undo data with stale data.
 
 - Version 0.8 (2026-02-09)
 

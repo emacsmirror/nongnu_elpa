@@ -38,21 +38,6 @@
 
 
 ;; ---------------------------------------------------------------------------
-;; Internal Macros
-
-(defmacro undo-fu-session-test--with-file-buffer (filename &rest body)
-  "Run BODY in a buffer visiting FILENAME, recovering its undo data.
-The buffer is killed afterwards, discarding unsaved changes."
-  (declare (indent 1))
-  `(with-current-buffer (find-file-noselect ,filename)
-     (unwind-protect
-         (progn
-           ,@body)
-       (set-buffer-modified-p nil)
-       (kill-buffer (current-buffer)))))
-
-
-;; ---------------------------------------------------------------------------
 ;; Internal Functions
 
 (defun undo-fu-session-test--marker-adjustments-count (tree)
@@ -332,5 +317,6 @@ EDIT-FN is called for each edit, it must record marker adjustments."
 ;; Local Variables:
 ;; fill-column: 99
 ;; indent-tabs-mode: nil
+;; elisp-autofmt-load-packages-local: ("./undo-fu-session-test.el")
 ;; End:
 ;;; undo-fu-session-test-markers.el ends here
