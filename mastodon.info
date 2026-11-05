@@ -241,10 +241,13 @@ Emacs and follow the steps again.
      ‘auth-sources’).  When you first update to 2.0.0, or if you
      encounter issues due to old credentials, call
      ‘(mastodon-forget-all-logins)’ to remove the old mastodon.el
-     plstore, and then authenticate again.  If you don't want to use the
-     auth source file, set ‘mastodon-auth-use-auth-source’ to nil.
-     Entries will instead be stored encrypted in
-     ‘mastodon-client--token-file’, a plstore.
+     plstore, and then authenticate again.
+
+     If you don't want to use the auth source file, set
+     ‘mastodon-auth-use-auth-source’ to nil.  Entries will instead be
+     stored encrypted in ‘mastodon-client--token-file’, a plstore.  If
+     you don't want to encrypt the plstore, set
+     ‘mastodon-auth-encrypt-tokens-plstore’ to nil.
 
      If for some reason you reauthenticate, you'll need to either remove
      the entry in your auth sources file, or manually update the token
@@ -259,6 +262,13 @@ Emacs and follow the steps again.
      authenticating.  If you have ‘auth-source-save-behavior’ set to
      nil, you'll also need to add such an entry manually.  Moreover, you
      should ensure that your ‘auth-sources’ file is actually writable.
+
+     If you happen to already have an entry for the same instance and
+     username, you can distinguish your mastodon.el entry by using the
+     ‘:port’ slot as follows:
+
+     ‘machine INSTANCE login USERNAME port mastodon.el password
+     AUTHTOKEN’
 
      Finally, if you find you're asked for your key passphrase too often
      while authenticating, consider setting ‘epa-file-encrypt-to’ (for
@@ -855,36 +865,36 @@ Node: Discover3714
 Node: Usage4266
 Node: Logging in to your instance4768
 Ref: encrypted access tokens (from 200)5740
-Node: Timelines7278
-Ref: Keybindings7753
-Ref: Toot byline legend12735
-Node: Composing toots13041
-Ref: Keybindings (1)14589
-Ref: Autocompletion of mentions tags and emoji15144
-Ref: Draft toots16069
-Node: Other commands and account settings16540
-Node: Notifications19213
-Node: Customization19696
-Node: Commands and variables index20582
-Node: Packages related to mastodonel21101
-Ref: Alternative timeline layout21354
-Ref: Org links archive search21581
-Ref: Mastodon hydra21800
-Ref: Narrow to timeline item21982
-Ref: Sachac's config goodies22189
-Ref: syntax highlighting in posts22411
-Node: Live-updating timelines mastodon-async-mode22659
-Node: Translating toots23510
-Node: Bookmarks and mastodonel24689
-Node: Dependencies25229
-Node: Network compatibility26015
-Node: Contributing26956
-Node: Bug reports27450
-Node: Fixes and features28357
-Node: Coding style29014
-Node: Supporting mastodonel29636
-Node: Contributors30231
-Node: Screenshots30666
+Node: Timelines7648
+Ref: Keybindings8123
+Ref: Toot byline legend13105
+Node: Composing toots13411
+Ref: Keybindings (1)14959
+Ref: Autocompletion of mentions tags and emoji15514
+Ref: Draft toots16439
+Node: Other commands and account settings16910
+Node: Notifications19583
+Node: Customization20066
+Node: Commands and variables index20952
+Node: Packages related to mastodonel21471
+Ref: Alternative timeline layout21724
+Ref: Org links archive search21951
+Ref: Mastodon hydra22170
+Ref: Narrow to timeline item22352
+Ref: Sachac's config goodies22559
+Ref: syntax highlighting in posts22781
+Node: Live-updating timelines mastodon-async-mode23029
+Node: Translating toots23880
+Node: Bookmarks and mastodonel25059
+Node: Dependencies25599
+Node: Network compatibility26385
+Node: Contributing27326
+Node: Bug reports27820
+Node: Fixes and features28727
+Node: Coding style29384
+Node: Supporting mastodonel30006
+Node: Contributors30601
+Node: Screenshots31036
 
 End Tag Table
 

@@ -241,9 +241,12 @@ By default@comma{} user access tokens are now stored in the user's auth source
 file (typically @samp{~/.authinfo.gpg}@comma{} check the value of @samp{auth-sources}). When
 you first update to 2.0.0@comma{} or if you encounter issues due to old
 credentials@comma{} call @samp{(mastodon-forget-all-logins)} to remove the old
-mastodon.el plstore@comma{} and then authenticate again. If you don't want to use
-the auth source file@comma{} set @samp{mastodon-auth-use-auth-source} to nil. Entries
-will instead be stored encrypted in @samp{mastodon-client--token-file}@comma{} a plstore.
+mastodon.el plstore@comma{} and then authenticate again.
+
+If you don't want to use the auth source file@comma{} set
+@samp{mastodon-auth-use-auth-source} to nil. Entries will instead be stored
+encrypted in @samp{mastodon-client--token-file}@comma{} a plstore. If you don't want to
+encrypt the plstore@comma{} set @samp{mastodon-auth-encrypt-tokens-plstore} to nil.
 
 If for some reason you reauthenticate@comma{} you'll need to either remove the
 entry in your auth sources file@comma{} or manually update the token in it after
@@ -256,7 +259,14 @@ The format for a mastodon.el auth source entry is as follows:
 
 with the token being what you copy from the browser when authenticating.
 If you have @samp{auth-source-save-behavior} set to nil@comma{} you'll also need to add
-such an entry manually. Moreover@comma{} you should ensure that your @samp{auth-sources} file is actually writable.
+such an entry manually. Moreover@comma{} you should ensure that your @samp{auth-sources}
+file is actually writable.
+
+If you happen to already have an entry for the same instance and username@comma{}
+you can distinguish your mastodon.el entry by using the @samp{:port} slot as
+follows:
+
+@samp{machine INSTANCE login USERNAME port mastodon.el password AUTHTOKEN}
 
 Finally@comma{} if you find you're asked for your key passphrase too often while
 authenticating@comma{} consider setting @samp{epa-file-encrypt-to} (for auth-source
