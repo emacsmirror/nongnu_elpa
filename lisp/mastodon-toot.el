@@ -1799,8 +1799,10 @@ e.g. `mastodon-toot-send' -> Send."
   (let* ((str (symbol-name cmd))
          (re "mastodon-toot-\\(.*\\)$")
          (str2 (save-match-data
-                 (string-match re str)
-                 (match-string 1 str))))
+                 ;; allow non-matching strings (custom additions)
+                 (if (string-match re str)
+                     (match-string 1 str)
+                   str))))
     (capitalize (replace-regexp-in-string "-" " " str2))))
 
 (defun mastodon-toot--format-kbind (kbind)
