@@ -274,9 +274,10 @@ send.")
   (rx (| (any ?\( "\n" "\t" " ") bol)
       (group-n 2 ?#
                ;; mandate at least 1 non-digit:
-               (zero-or-more (any "-_" alnum))
-               (one-or-more (not (any space digit)))
-               (zero-or-more (any "-_" alnum)))
+               (0+ (any "-_" alnum))
+               (1+ (any "-_" alpha))
+               ;;(not (any space digit)))
+               (0+ (any "-_" alnum)))
       (| "'" word-boundary))) ; boundary or possessive
 
 (defvar mastodon-toot-emoji-regex
