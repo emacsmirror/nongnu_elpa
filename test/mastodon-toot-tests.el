@@ -2,6 +2,7 @@
 
 (require 'el-mock)
 (require 'mastodon-http)
+(require 'mastodon-toot)
 
 (defconst mastodon-toot--200-html
   "HTTP/1.1 200 OK
@@ -264,3 +265,31 @@ Whether using transient or not."
         ("poll[expires_in]" . "259200")
         ("poll[multiple]" . "false")
         ("poll[hide_totals]" . "true"))))))
+
+(ert-deftest mastodon-toot-tag-test ()
+  "Test `mastodon-toot-tag-regex'.
+Tags may contain - _, and must contain 1 non-digit."
+  ;; should match:
+  (let ((strs '("#test" "#123t" "#te-st" "#t3est" "#t3-est"
+                "#t_3est" "#t_st")))
+    (mapcar
+     (lambda (str)
+       (with-temp-buffer
+         (erase-buffer)
+         (insert str)
+         (goto-char (point-min))
+         (should
+          (equal (1+ (length str))
+                 (search-forward-regexp mastodon-toot-tag-regex nil :noerror)))))
+     strs))
+  ;; should not match:
+  (let ((strs '("#+test" "#!test" "#:test" "#123" "#!243" "_-22")))
+    (mapcar
+     (lambda (str)
+       (with-temp-buffer
+         (erase-buffer)
+         (insert str)
+         (goto-char (point-min))
+         (should
+          (not (search-forward-regexp mastodon-toot-tag-regex nil :noerror)))))
+     strs)))
