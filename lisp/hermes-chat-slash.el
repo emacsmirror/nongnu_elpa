@@ -868,6 +868,15 @@ parent's description, so a narrowed list still says what the pair does."
           (push (cons (concat "/" name " " sub) description) rows))))
     (nreverse rows)))
 
+(defun hermes-chat--cached-command-rows ()
+  "Return this chat's cached slash commands as completion rows.
+The cache holds bare names and descriptions, so subcommands appear only
+once the live catalog lands; a warm chat still gets a filled prompt the
+moment the prompt opens."
+  (mapcar (lambda (pair)
+            (cons (concat "/" (car pair)) (or (cdr pair) "")))
+          hermes-chat--commands-cache))
+
 (defun hermes-chat--command-completion-table (rows-cell)
   "Return a completion table over the live rows in ROWS-CELL.
 ROWS-CELL is a cons whose car holds (CANDIDATE . ANNOTATION) cells.  It
@@ -899,6 +908,28 @@ be typed."
                    (hermes-chat--command-completion-table rows-cell)
                    nil nil nil 'hermes-chat--command-history))
 
+(defun hermes-chat--command-prompt-completions-window ()
+  "Return the completions window serving the open command prompt, or nil."
+  (when-let* ((minibuffer (active-minibuffer-window))
+              (window (get-buffer-window "*Completions*" 'visible)))
+    (let ((reference (and (boundp 'completion-reference-buffer)
+                          (buffer-local-value 'completion-reference-buffer
+                                              (window-buffer window)))))
+      (when (or (null reference)
+                (eq reference (window-buffer minibuffer)))
+        window))))
+
+(defun hermes-chat--command-prompt-refresh ()
+  "Re-render an open command prompt's completions after the catalog lands.
+A table that fills asynchronously never repaints the display itself, so
+a list the user already asked for would otherwise stay empty.  A prompt
+with no list on screen is left alone, so nothing pops up over the chat.
+Return non-nil when a list was repainted."
+  (when (hermes-chat--command-prompt-completions-window)
+    (with-selected-window (active-minibuffer-window)
+      (minibuffer-completion-help)
+      t)))
+
 (defun hermes-chat--insert-command (command buffer lifetime)
   "Insert COMMAND into the composer of chat BUFFER, which must own LIFETIME.
 An existing draft is never edited: COMMAND goes to the kill ring instead."
@@ -926,14 +957,17 @@ An existing draft is never edited: COMMAND goes to the kill ring instead."
 
 (defun hermes-chat--command-result-rows (rows-cell result)
   "Publish catalog RESULT into ROWS-CELL and report it in the echo area.
-A warning and an empty catalog are announced while the prompt is open, so
-the user knows what is missing without leaving the minibuffer."
+A list the prompt already displays is re-rendered, because a table that
+fills after the prompt opened does not repaint itself.  A warning and an
+empty catalog are announced while the prompt is open, so the user knows
+what is missing without leaving the minibuffer."
   (setcar rows-cell (hermes-chat--command-choice-rows result))
-  (when-let* ((warning (hermes-transport--non-empty-string
-                        (hermes-chat--result-string result 'warning))))
-    (message "%s" warning))
-  (unless (car rows-cell)
-    (message "No slash commands in the catalog")))
+  (hermes-chat--command-prompt-refresh)
+  (let ((warning (hermes-transport--non-empty-string
+                  (hermes-chat--result-string result 'warning))))
+    (cond
+     (warning (message "%s" warning))
+     ((null (car rows-cell)) (message "No slash commands in the catalog")))))
 
 (defvar-local hermes-chat--commands-pending nil
   "Token of the command catalog request this chat is waiting for.
@@ -957,6 +991,29 @@ which keeps buffer cleanup from touching an unlocked composer."
     (hermes-chat--composer-read-only-apply nil)
     t))
 
+(defconst hermes-chat--commands-loading-message "Loading command list..."
+  "Echo-area notice shown while the command catalog is still arriving.")
+
+(defconst hermes-chat--commands-timeout-message
+  "Command list timed out; type the command"
+  "Echo-area notice shown when the command catalog missed its deadline.")
+
+(defun hermes-chat--commands-await (request)
+  "Wait for the command catalog REQUEST to settle, bounded in time.
+The prompt must not open on an empty list, so the wait announces itself in
+the echo area and gives up after
+`hermes-dashboard-transport-http-timeout'.  A timed-out REQUEST stays
+pending: the prompt then reads the live rows if the catalog lands later."
+  (unless (plist-get request :settled)
+    (message "%s" hermes-chat--commands-loading-message)
+    (let ((deadline (+ (float-time) hermes-dashboard-transport-http-timeout)))
+      (while (and (not (plist-get request :settled))
+                  (< (float-time) deadline))
+        (accept-process-output nil 0.05)))
+    (message nil)
+    (unless (plist-get request :settled)
+      (message "%s" hermes-chat--commands-timeout-message))))
+
 (defun hermes-chat-show-commands ()
   "Read a slash command from the dashboard catalog in the minibuffer.
 Each candidate is annotated with its description and each subcommand is
@@ -964,18 +1021,22 @@ offered as \"/COMMAND SUB\".  The chosen command is inserted into this
 chat's composer; an existing draft is never edited, so the command goes
 to the kill ring instead.  The catalog never enters the transcript.
 
-The prompt opens as the request leaves and the catalog fills it when it
-lands, so keys typed while the list is still loading reach the
-minibuffer instead of being dropped.  The composer stays read-only for
-the whole exchange.  A catalog with no commands at all falls back to the
-`hermes-chat-commands-mode' listing."
+A chat that already cached the catalog seeds the candidates and goes
+straight to the prompt.  Otherwise the list is fetched first: the echo
+area says the list is loading for up to
+`hermes-dashboard-transport-http-timeout', so the prompt opens on a
+filled catalog instead of an empty one, and a failed fetch reports
+itself in the transcript without prompting at all.  The composer stays
+read-only for the whole exchange.  A catalog with no commands at all
+falls back to the `hermes-chat-commands-mode' listing."
   (interactive nil hermes-chat-mode)
   (let* ((buffer (current-buffer))
          (lifetime hermes-chat--lifecycle-generation)
          (client (hermes-chat--dashboard-control-client))
          (token (list 'commands))
-         (rows-cell (list nil))
-         (request (list :settled nil :result nil :failed nil :closed nil))
+         (rows-cell (list (hermes-chat--cached-command-rows)))
+         (request (list :settled nil :result nil :failed nil
+                        :prompted nil :closed nil))
          (choice nil))
     (hermes-chat--commands-lock token)
     (unwind-protect
@@ -994,10 +1055,17 @@ the whole exchange.  A catalog with no commands at all falls back to the
                      (hermes-chat--in-lifetime buffer lifetime
                        (setf (plist-get request :settled) t
                              (plist-get request :failed) message)
-                       (if (plist-get request :closed)
-                           (hermes-chat--command-error message)
-                         (message "%s" message)))))
-          (setq choice (hermes-chat--read-command-choice rows-cell)))
+                       ;; A failure before the prompt needs no echo here:
+                       ;; the transcript reports it once the wait ends.
+                       (when (plist-get request :prompted)
+                         (if (plist-get request :closed)
+                             (hermes-chat--command-error message)
+                           (message "%s" message))))))
+          (unless (car rows-cell)
+            (hermes-chat--commands-await request))
+          (unless (plist-get request :failed)
+            (setf (plist-get request :prompted) t)
+            (setq choice (hermes-chat--read-command-choice rows-cell))))
       (setf (plist-get request :closed) t)
       (hermes-chat--commands-unlock token))
     (let ((command (hermes-transport--non-empty-string

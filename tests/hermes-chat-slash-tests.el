@@ -298,27 +298,34 @@ last request."
        (should (equal (hermes-chat-input-string) "draft"))
        (should (equal (current-kill 0) "/steer keep going"))))))
 
-(ert-deftest hermes-chat-commands-prompt-opens-before-the-catalog ()
-  "Typing during the fetch reaches the open prompt, not a dead composer."
+(ert-deftest hermes-chat-commands-prompt-waits-for-the-catalog ()
+  "The prompt opens on a filled catalog instead of an empty one."
   (let ((client (hermes-test--dashboard-client))
         (catalog hermes-test--slash-command-catalog)
-        resolve prompts)
+        (resolve nil)
+        (messages nil)
+        (locked nil)
+        prompts)
     (cl-letf (((symbol-function 'hermes-dashboard-transport-start)
                (lambda (&rest _args) client))
               ((symbol-function 'hermes-dashboard-transport-commands-catalog)
                (lambda (_client &rest args)
                  (setq resolve (plist-get args :resolve))))
+              ((symbol-function 'message)
+               (lambda (fmt &rest args)
+                 (push (and fmt (apply #'format fmt args)) messages)))
+              ((symbol-function 'accept-process-output)
+               (lambda (&rest _args)
+                 ;; The wait holds the composer until the catalog lands.
+                 (should (member hermes-chat--commands-loading-message
+                                 messages))
+                 (setq locked (and hermes-chat--commands-pending
+                                   hermes-chat--composer-read-only))
+                 (funcall resolve catalog)))
               ((symbol-function 'completing-read)
                (lambda (_prompt table &rest _args)
                  (setq prompts (1+ (or prompts 0)))
-                 ;; The prompt is up before the catalog arrives.
-                 (should hermes-chat--commands-pending)
-                 (should hermes-chat--composer-read-only)
-                 (goto-char (point-max))
-                 (should-error (insert "x") :type 'text-read-only)
-                 (should-not (all-completions "" table))
-                 ;; The catalog lands while the prompt waits for input.
-                 (funcall resolve catalog)
+                 ;; The prompt opens on the catalog, never on an empty table.
                  (should (equal (all-completions "" table)
                                 '("/queue" "/steer" "/goal status" "/goal pause"
                                   "/config get" "/config set")))
@@ -326,7 +333,9 @@ last request."
       (hermes-test-with-chat-buffer
        (insert "draft")
        (hermes-chat-show-commands)
+       (should locked)
        (should (= prompts 1))
+       (should-not (member hermes-chat--commands-timeout-message messages))
        (should-not hermes-chat--commands-pending)
        (should-not hermes-chat--composer-read-only)
        ;; The trailing boundary is writable again, and the draft untouched.
@@ -337,25 +346,113 @@ last request."
        (insert " more")
        (should (equal (hermes-chat-input-string) "draft more"))))))
 
+(ert-deftest hermes-chat-commands-prompt-seeds-from-the-cached-catalog ()
+  "A warm chat offers its cached commands as soon as the prompt opens."
+  (let ((catalog hermes-test--slash-command-catalog)
+        (resolve nil)
+        (messages nil)
+        (candidates nil))
+    (cl-letf (((symbol-function 'hermes-dashboard-transport-start)
+               (lambda (&rest _args) (hermes-test--dashboard-client)))
+              ((symbol-function 'hermes-dashboard-transport-commands-catalog)
+               (lambda (_client &rest args)
+                 (setq resolve (plist-get args :resolve))))
+              ((symbol-function 'message)
+               (lambda (fmt &rest args)
+                 (push (and fmt (apply #'format fmt args)) messages)))
+              ;; A warm chat has nothing to wait for.
+              ((symbol-function 'accept-process-output)
+               (lambda (&rest _args)
+                 (error "A seeded prompt must not wait for the catalog")))
+              ((symbol-function 'completing-read)
+               (lambda (_prompt table &rest _args)
+                 ;; The cache seeds the prompt before the request lands.
+                 (setq candidates (all-completions "" table))
+                 (funcall resolve catalog)
+                 "/steer")))
+      (hermes-test-with-chat-buffer
+       (setq hermes-chat--commands-cache '(("steer" . "Steer active run")))
+       (hermes-chat-show-commands)
+       (should (equal candidates '("/steer")))
+       (should-not (member hermes-chat--commands-loading-message messages))
+       (should (equal (hermes-chat-input-string) "/steer "))))))
+
+(ert-deftest hermes-chat-commands-prompt-times-out-and-fills-later ()
+  "A catalog that misses the deadline still reaches the open prompt."
+  (let ((catalog hermes-test--slash-command-catalog)
+        (hermes-dashboard-transport-http-timeout 0.02)
+        (loaded nil)
+        (messages nil)
+        (refreshes 0)
+        (rows-at-open 'unset))
+    (cl-letf (((symbol-function 'hermes-dashboard-transport-start)
+               (lambda (&rest _args) (hermes-test--dashboard-client)))
+              ((symbol-function 'hermes-dashboard-transport-commands-catalog)
+               (lambda (_client &rest args)
+                 (setq loaded (plist-get args :resolve))))
+              ((symbol-function 'message)
+               (lambda (fmt &rest args)
+                 (push (and fmt (apply #'format fmt args)) messages)))
+              ((symbol-function 'accept-process-output) (lambda (&rest _) nil))
+              ((symbol-function 'hermes-chat--command-prompt-refresh)
+               (lambda () (setq refreshes (1+ refreshes))))
+              ((symbol-function 'completing-read)
+               (lambda (_prompt table &rest _args)
+                 (setq rows-at-open (all-completions "" table))
+                 (funcall loaded catalog)
+                 (should (equal (all-completions "" table)
+                                '("/queue" "/steer" "/goal status" "/goal pause"
+                                  "/config get" "/config set")))
+                 "")))
+      (hermes-test-with-chat-buffer
+       (hermes-chat-show-commands)
+       ;; The wait gave up before the prompt opened, and said so.
+       (should-not rows-at-open)
+       (should (member hermes-chat--commands-timeout-message messages))
+       (should (= refreshes 1))
+       ;; A catalog landing after the prompt closed repaints nothing.
+       (funcall loaded catalog)
+       (should (= refreshes 1))
+       (should (equal (hermes-chat-input-string) ""))))))
+
+(ert-deftest hermes-chat-commands-refresh-renders-only-a-visible-list ()
+  "Only a list already on screen is re-rendered when the catalog lands."
+  (let ((window (selected-window))
+        (calls 0))
+    (cl-letf (((symbol-function 'minibuffer-completion-help)
+               (lambda (&rest _args) (setq calls (1+ calls))))
+              ((symbol-function 'select-window) (lambda (&rest _args) window))
+              ((symbol-function 'get-buffer-window) (lambda (&rest _args) window)))
+      ;; No prompt is open, so there is nothing to refresh.
+      (cl-letf (((symbol-function 'active-minibuffer-window) (lambda () nil)))
+        (hermes-chat--command-prompt-refresh)
+        (should (= calls 0)))
+      ;; An open prompt with its list on screen refreshes that list.
+      (cl-letf (((symbol-function 'active-minibuffer-window) (lambda () window)))
+        (hermes-chat--command-prompt-refresh)
+        (should (= calls 1))))))
+
 (ert-deftest hermes-chat-commands-failure-releases-composer-lock ()
-  "A failed catalog fetch reports itself and gives the composer back."
+  "A failed catalog fetch reports itself and never opens the prompt."
   (let ((client (hermes-test--dashboard-client))
-        reject)
+        prompted)
     (cl-letf (((symbol-function 'hermes-dashboard-transport-start)
                (lambda (&rest _args) client))
               ((symbol-function 'hermes-dashboard-transport-commands-catalog)
                (lambda (_client &rest args)
-                 (setq reject (plist-get args :reject))))
-              ((symbol-function 'completing-read)
+                 (funcall (plist-get args :reject) "catalog unavailable")))
+              ;; A failure settles the request, so nothing waits.
+              ((symbol-function 'accept-process-output)
                (lambda (&rest _args)
-                 (should hermes-chat--commands-pending)
-                 (funcall reject "catalog unavailable")
-                 "")))
+                 (error "A failed fetch must not wait for the catalog")))
+              ((symbol-function 'completing-read)
+               (lambda (&rest _args) (setq prompted t) "")))
       (hermes-test-with-chat-buffer
        (hermes-chat-show-commands)
+       (should-not prompted)
        (should-not hermes-chat--commands-pending)
        (should-not hermes-chat--composer-read-only)
-       ;; The failure lands in the transcript once the prompt closes.
+       ;; The failure lands in the transcript instead of a prompt.
        (should (cl-some (lambda (entry)
                           (string-match-p "catalog unavailable"
                                           (or (plist-get entry :content) "")))
@@ -425,6 +522,7 @@ last request."
   "A catalog landing after the chat's lifetime leaves the prompt empty."
   (let ((client (hermes-test--dashboard-client))
         (catalog hermes-test--slash-command-catalog)
+        (hermes-dashboard-transport-http-timeout 0.02)
         (cache 'missing)
         resolve)
     (cl-letf (((symbol-function 'hermes-dashboard-transport-start)
@@ -432,6 +530,8 @@ last request."
               ((symbol-function 'hermes-dashboard-transport-commands-catalog)
                (lambda (_client &rest args)
                  (setq resolve (plist-get args :resolve))))
+              ;; The catalog misses the wait and lands under the prompt.
+              ((symbol-function 'accept-process-output) (lambda (&rest _) nil))
               ((symbol-function 'completing-read)
                (lambda (_prompt table &rest _args)
                  ;; The chat is torn down while the prompt waits.
