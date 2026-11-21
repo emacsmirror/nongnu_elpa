@@ -2062,10 +2062,13 @@ METADATA is stored as the entry's `:metadata' plist."
       (and (eq (plist-get (ewoc-data node) :role) 'assistant)
            node))))
 
-(defun hermes-chat--insert-local-status (content &optional status)
-  "Insert local status CONTENT with optional STATUS."
+(defun hermes-chat--insert-local-status (content &optional status expanded)
+  "Insert local status CONTENT with optional STATUS.
+EXPANDED non-nil starts a long notice expanded instead of collapsed, for
+command results the user asked to see in full."
   (hermes-chat--insert-entry
-   (hermes-chat--make-entry 'status content (or status 'done))
+   (hermes-chat--make-entry 'status content (or status 'done) nil
+                            (and expanded (list :expanded t)))
    (hermes-chat--trailing-active-assistant-node)))
 
 ;;; Offline recovery actions

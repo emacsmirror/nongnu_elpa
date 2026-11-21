@@ -7,6 +7,7 @@
     Also added =r= shortcut for the command
   - ui: The dashboard no longer prints a "No live Hermes chat buffers / Press c to open Chat" empty-state card
     With no chats open it shows just the =[c] Chat= and =[r] Resume session= action cards.
+  - Long results of chat commands such as =/status= land in the transcript
 
 * Version 0.9.3 (unreleased)
 

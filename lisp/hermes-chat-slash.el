@@ -1339,7 +1339,9 @@ When INPUT-EDITED is non-nil, retain MESSAGE for explicit manual recovery."
       (hermes-chat--result-string result 'notice) input-edited))
     (_
      (when-let* ((output (hermes-chat--result-output result)))
-       (hermes-chat--insert-local-status output 'done)))))
+       ;; Command output is the user's answer, not background noise: a long
+       ;; notice starts expanded instead of behind a disclosure toggle.
+       (hermes-chat--insert-local-status output 'done t)))))
 
 (defun hermes-chat--format-command-pair (pair)
   "Return a readable catalog line for PAIR."

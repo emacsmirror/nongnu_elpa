@@ -1135,6 +1135,22 @@ last request."
       (notice . "fallback notice")))
    (should (string-match-p "fallback notice" (buffer-string)))))
 
+(ert-deftest hermes-chat-command-output-starts-expanded ()
+  "A long command result renders expanded, unlike a plain status notice."
+  (hermes-test-with-chat-buffer
+   (hermes-chat--handle-command-result
+    '((type . "exec")
+      (output . "Hermes status\nagent: idle\nsession: sid-1\nqueue: 0\ntools: ready")))
+   (let ((text (buffer-substring-no-properties
+                (point-min) hermes-chat--input-marker)))
+     (should (string-match-p "▾ Hermes status" text))
+     (should (string-match-p "tools: ready" text)))
+   (hermes-chat--insert-local-status "one\ntwo\nthree\nfour\nfive" 'done)
+   (let ((text (buffer-substring-no-properties
+                (point-min) hermes-chat--input-marker)))
+     (should (string-match-p "▸ one" text))
+     (should-not (string-match-p "five" text)))))
+
 (ert-deftest hermes-chat-control-commands-refresh-structured-state ()
   "A successful `/goal' or `/loop' command reads the structured snapshot."
   (dolist (command '("/goal pause" "/loop stop" "/subgoal clear"))
