@@ -37,7 +37,7 @@
     =*Hermes Commands*= listing now appears only for a catalog with no
     commands at all, and a catalog warning is reported in the echo area.
 
-* Version 0.9.1 (unreleased)
+* Version 0.9.1 (2026-11-13)
 
   Incompatible changes:
 
