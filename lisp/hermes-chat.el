@@ -3990,15 +3990,17 @@ into `hermes-chat-mode', so each activation owns exactly one hint."
   :exit-key "q"
   :group "Session"
   "n" ("New chat" hermes-chat)
+  "r" ("Resume session" hermes-chat-resume-session)
   "R" ("Rename session" hermes-chat-rename)
-  "S" ("List / resume sessions" hermes-list-sessions)
-  "g" ("Goal / loop controls" hermes-session-control)
+  "S" ("List sessions" hermes-list-sessions)
   :group "Fork"
   "b" ("Branch" hermes-chat-branch
        :inapt-if #'hermes-chat--active-turn-p)
   "H" ("Hand off" hermes-chat-handoff)
   "z" ("Compress" hermes-chat-compress
-       :inapt-if #'hermes-chat--active-turn-p))
+       :inapt-if #'hermes-chat--active-turn-p)
+  :group "Goal"
+  "g" ("Goal / loop controls" hermes-session-control))
 
 (put 'hermes-chat-sess-map-popup 'command-modes '(hermes-chat-mode))
 

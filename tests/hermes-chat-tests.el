@@ -1920,7 +1920,7 @@ Run BODY from a buffer visiting ROOT, then kill the chats and the root."
   (let ((sess (apply #'append (keymap-popup--meta hermes-chat-sess-map
                                                   'descriptions))))
     (should (equal (mapcar (lambda (group) (plist-get group :name)) sess)
-                   '("Session" "Fork")))
+                   '("Session" "Fork" "Goal")))
     (should (equal (mapcar (lambda (e) (plist-get e :key))
                            (plist-get (cadr sess) :entries))
                    '("b" "H" "z"))))
@@ -1928,6 +1928,7 @@ Run BODY from a buffer visiting ROOT, then kill the chats and the root."
                      ("S H" . hermes-chat-handoff)
                      ("S z" . hermes-chat-compress)
                      ("S n" . hermes-chat)
+                     ("S r" . hermes-chat-resume-session)
                      ("S R" . hermes-chat-rename)))
     (should (eq (keymap-lookup hermes-chat-sess-map
                                (substring (car binding) 2))
@@ -2337,6 +2338,9 @@ DEL still keeps its global deleting meaning there."
                   (not (eq binding #'hermes-chat-context))
                   ;; Fork's Branch is new; root `b' keeps Switch chat buffer.
                   (not (eq binding #'hermes-chat-branch))
+                  ;; Root `r' keeps the Refresh commands quiet alias, so the
+                  ;; Session menu's Resume session is not mirrored up.
+                  (not (eq event ?r))
                   (not (memq event '(?? ?S ?w ?B))))
          (should (eq (lookup-key hermes-chat-actions-map (vector event))
                      binding))))
