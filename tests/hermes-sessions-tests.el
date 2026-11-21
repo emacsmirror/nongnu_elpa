@@ -1391,5 +1391,96 @@
                  (runtime_revision . 0) (runtime_generation . 0)))
       (should (eq seen guard)))))
 
+(ert-deftest hermes-sessions-resume-choice-offers-titles-with-time-and-count ()
+  "The resume prompt offers titles annotated with ISO time and message count."
+  (let* ((sessions '(((id . "s1") (title . "First") (message_count . 3)
+                      (started_at . 1770000000))
+                     ((id . "s2") (title . "Second") (message_count . 0)
+                      (started_at . 1770003600.5))))
+         (rows-cell (list (hermes-sessions--resume-rows sessions)))
+         (table (hermes-sessions--resume-table rows-cell))
+         (annotation (completion-metadata-get
+                      (completion-metadata "" table nil) 'annotation-function)))
+    (should (equal (all-completions "" table) '("First" "Second")))
+    (let ((first (substring-no-properties (funcall annotation "First"))))
+      (should (string-match-p
+               "\\`  [0-9]\\{4\\}-[0-9]\\{2\\}-[0-9]\\{2\\}T[0-9]\\{2\\}:[0-9]\\{2\\}:[0-9]\\{2\\}[+-][0-9]\\{4\\}, msgs: 3\\'"
+               first))
+      (should (eq (get-text-property 2 'face (funcall annotation "First"))
+                  'shadow)))
+    (should (string-suffix-p ", msgs: 0" (funcall annotation "Second")))
+    ;; The table reads the live cell, so rows landing after it was built show up.
+    (setcar rows-cell nil)
+    (should-not (all-completions "" table))))
+
+(ert-deftest hermes-sessions-resume-rows-disambiguate-shared-titles ()
+  "Repeated titles gain a bracketed id so every session stays selectable."
+  (let ((rows (hermes-sessions--resume-rows
+               '(((id . "abcdefgh1234") (title . "Same"))
+                 ((id . "xyz987654321") (title . "Same"))
+                 ((id . "untitled-id") (message_count . 1))))))
+    (should (equal (mapcar #'car rows)
+                   '("Same [abcdefgh]" "Same [xyz98765]" "untitled-id")))
+    (should (equal (mapcar (lambda (row) (hermes-sessions--id (cdr row)))
+                           rows)
+                   '("abcdefgh1234" "xyz987654321" "untitled-id")))))
+
+(ert-deftest hermes-sessions-resume-choice-loads-the-list-before-prompting ()
+  "The listing lands before the prompt opens, announced in the echo area."
+  (let* ((sessions '(((id . "s1") (title . "First") (message_count . 2))
+                     ((id . "s2") (title . "Second") (message_count . 7)
+                      (profile . "work"))))
+         (messages nil)
+         (candidates nil))
+    (cl-letf (((symbol-function 'message)
+               (lambda (format-string &rest args)
+                 (when format-string
+                   (push (apply #'format format-string args) messages))))
+              ((symbol-function 'hermes-sessions--resume-sessions)
+               (lambda (_client) (hermes--promise-make)))
+              ((symbol-function 'hermes-browser--run-on-client)
+               (lambda (make-promise on-success &optional _on-error)
+                 (let ((promise (funcall make-promise 'fake-client)))
+                   (run-at-time 0.05 nil
+                                (lambda () (hermes--promise-resolve promise sessions)))
+                   (hermes--promise-then promise on-success))))
+              ((symbol-function 'completing-read)
+               (lambda (_prompt collection &rest _)
+                 (setq candidates (all-completions "" collection))
+                 "Second")))
+      (should (equal (hermes-sessions--read-resume-choice) (cadr sessions)))
+      (should (equal candidates '("First" "Second")))
+      (should (member hermes-sessions--resume-loading-message messages)))))
+
+(ert-deftest hermes-sessions-resume-choice-times-out-into-an-id-prompt ()
+  "A listing that never answers gives up and accepts a session id."
+  (let ((hermes-dashboard-transport-http-timeout 0.1)
+        (messages nil) (candidates 'unset))
+    (cl-letf (((symbol-function 'message)
+               (lambda (format-string &rest args)
+                 (when format-string
+                   (push (apply #'format format-string args) messages))))
+              ((symbol-function 'hermes-sessions--resume-sessions)
+               (lambda (_client) (hermes--promise-make)))
+              ((symbol-function 'hermes-browser--run-on-client)
+               (lambda (make-promise on-success &optional _on-error)
+                 (hermes--promise-then (funcall make-promise 'fake-client)
+                                       on-success)))
+              ((symbol-function 'completing-read)
+               (lambda (_prompt collection &rest _)
+                 (setq candidates (all-completions "" collection))
+                 "typed-id")))
+      (should (equal (hermes-sessions--read-resume-choice) '((id . "typed-id"))))
+      (should-not candidates)
+      (should (member "Session list timed out; enter a session id" messages)))))
+
+(ert-deftest hermes-sessions-resume-choice-accepts-an-unlisted-id ()
+  "Typed text that names no candidate resumes as a session id."
+  (cl-letf (((symbol-function 'hermes-browser--run-on-client)
+             (lambda (&rest _) (user-error "dashboard unreachable")))
+            ((symbol-function 'completing-read) (lambda (&rest _) " unlisted-session ")))
+    (should (equal (hermes-sessions--read-resume-choice)
+                   '((id . "unlisted-session"))))))
+
 (provide 'hermes-sessions-tests)
 ;;; hermes-sessions-tests.el ends here

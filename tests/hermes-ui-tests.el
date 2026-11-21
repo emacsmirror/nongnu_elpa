@@ -181,6 +181,8 @@
 
 (ert-deftest hermes-dashboard-chat-action-is-keymap-popup-binding ()
   (should (eq (keymap-lookup hermes-dashboard-mode-map "c") #'hermes-chat))
+  (should (eq (keymap-lookup hermes-dashboard-mode-map "r")
+              #'hermes-chat-resume-session))
   (should (eq (keymap-lookup hermes-dashboard-mode-map "m") #'hermes-dashboard-switch-model))
   (should (eq (keymap-lookup hermes-dashboard-mode-map "X") #'hermes-list-mcp))
   (dolist (binding '(("B" . hermes-list-pairing)
@@ -285,7 +287,7 @@
                                 ("remote" . "https://hermes.example.test"))))
         (hermes-test-with-dashboard-buffer
          (should (equal (hermes-dashboard--current-ids)
-                        (list "action:chat"
+                        (list "action:chat" "action:resume"
                               (format "chat:%s" local-name)
                               (format "chat:%s" remote-name))))
          (let ((text (buffer-substring-no-properties (point-min) (point-max))))
@@ -331,12 +333,15 @@
    (should (eq major-mode 'hermes-dashboard-mode))
    (should hermes-dashboard--ewoc)
    (should (equal (hermes-dashboard--current-ids)
-                  '("action:chat" "empty:chats")))
+                  '("action:chat" "action:resume" "empty:chats")))
    (let ((text (buffer-string)))
      (should (string-match-p "Chat" text))
+     (should (string-match-p "\\[r\\] Resume session" text))
      (should (string-match-p "No live Hermes chat buffers" text)))
    (should (eq (plist-get (hermes-test--dashboard-node-data "action:chat") :action)
                #'hermes-chat))
+   (should (eq (plist-get (hermes-test--dashboard-node-data "action:resume") :action)
+               #'hermes-chat-resume-session))
    (goto-char (point-min))
    (search-forward "Chat")
    (should (equal (get-text-property (point) 'hermes-dashboard-node-id)

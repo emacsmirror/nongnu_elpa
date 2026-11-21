@@ -484,6 +484,24 @@
                              "*Hermes@work: [emacs-hermes]*")))
           (kill-buffer buffer))))))
 
+(ert-deftest hermes-chat-resume-session-reads-a-session-interactively ()
+  "Interactive resume opens the session the registered reader returned."
+  (let ((default-directory "/tmp/emacs-hermes/")
+        (hermes-chat--read-session-choice-function
+         (lambda () '((id . "sid-7") (title . "Chosen") (profile . "work"))))
+        buffer)
+    (cl-letf (((symbol-function 'hermes-dashboard-transport-start)
+               (lambda (&rest _) (hermes-test--dashboard-client)))
+              ((symbol-function 'pop-to-buffer-same-window)
+               (lambda (buffer &rest _) buffer)))
+      (setq buffer (call-interactively #'hermes-chat-resume-session))
+      (unwind-protect
+          (with-current-buffer buffer
+            (should (equal hermes-chat--session-id "sid-7"))
+            (should (equal hermes-chat--title "Chosen"))
+            (should (equal hermes-chat--profile "work")))
+        (kill-buffer buffer)))))
+
 (ert-deftest hermes-chat-send-during-history-hydrates-before-followup ()
   (dolist (reverse-p '(nil t))
     (let ((client (hermes-test--dashboard-client)) callbacks submits buffer)

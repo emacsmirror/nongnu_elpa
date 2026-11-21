@@ -3025,6 +3025,12 @@ history is loaded."
       (rename-buffer (hermes-chat--buffer-name profile instance) t))
     buffer))
 
+(defvar hermes-chat--read-session-choice-function nil
+  "Function reading a resumable session for `hermes-chat-resume-session'.
+It returns a session alist, or nil for no choice.  `hermes-sessions'
+registers its listing-backed reader here, keeping this file free of an
+upward dependency; nil falls back to reading a session id.")
+
 (defun hermes-chat-resume-session (session-id &optional title profile instance bot-root pinned-url)
   "Open a Hermes chat buffer that resumes dashboard SESSION-ID.
 TITLE, when given, records its server title metadata.  PROFILE selects its
@@ -3034,8 +3040,24 @@ the backend-confirmed canonical Bot Chat root and enables its /new policy.
 PINNED-URL explicitly retains a verified backend through hooks and reconnect;
 when omitted, BOT-ROOT uses INSTANCE's endpoint.  Ordinary chats stay unpinned.
 Over the dashboard transport the prior messages are fetched and rendered; the
-durable session continues on send."
-  (interactive (list (read-string "Resume Hermes session id: ")))
+durable session continues on send.
+
+Interactively, read a session with completion: every session the dashboard
+lists is offered by title and annotated with its ISO 8601 start time and
+message count.  Typed text that names no listed session is taken as a
+session id, so an unlisted session can still be resumed."
+  (interactive
+   (let* ((instance (hermes-instance-resolve))
+          (choice (let ((hermes-instance instance))
+                    (if hermes-chat--read-session-choice-function
+                        (funcall hermes-chat--read-session-choice-function)
+                      (let ((id (read-string "Resume Hermes session id: ")))
+                        (unless (string-empty-p id) `((id . ,id))))))))
+     (list (hermes-transport--field choice 'id)
+           (hermes-transport--field choice 'title)
+           (hermes-transport--non-empty-string
+            (hermes-transport--field choice 'profile))
+           instance)))
   (let ((buffer (hermes-chat--resume-buffer
                  session-id title profile instance bot-root pinned-url)))
     (pop-to-buffer-same-window buffer)

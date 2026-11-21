@@ -242,6 +242,7 @@ Set by `hermes-dashboard--check-auth' to surface a provider-onboarding card.")
   "RET" ("Open" hermes-dashboard-open)
   :group "Chats"
   "c" ("New chat" hermes-chat)
+  "r" ("Resume session" hermes-chat-resume-session)
   "k" ("Kill chat buffer" hermes-dashboard-kill-chat
        :inapt-if #'hermes-dashboard--chat-unavailable-p)
   "S" ("Sessions" hermes-list-sessions)
@@ -554,7 +555,13 @@ The onboarding node leads when `hermes-dashboard--needs-onboarding' is set."
                :key "c"
                :title "Chat"
                :subtitle "Open a new Hermes chat"
-               :action #'hermes-chat))))
+               :action #'hermes-chat)
+         (list :id "action:resume"
+               :kind 'action
+               :key "r"
+               :title "Resume session"
+               :subtitle "Open a saved Hermes conversation"
+               :action #'hermes-chat-resume-session))))
 
 (defun hermes-dashboard--check-auth (&optional force)
   "Surface an onboarding card when a live connection reports no usable provider.
