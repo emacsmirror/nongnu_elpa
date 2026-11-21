@@ -5,6 +5,8 @@
   - chat:bugfix: In =hermes-chat-show-commands= some keys may miss the minibuffer
   - enhancement: =hermes-chat-resume-session= now reads a session in the minibuffer
     Also added =r= shortcut for the command
+  - ui: The dashboard no longer prints a "No live Hermes chat buffers / Press c to open Chat" empty-state card
+    With no chats open it shows just the =[c] Chat= and =[r] Resume session= action cards.
 
 * Version 0.9.3 (unreleased)
 
