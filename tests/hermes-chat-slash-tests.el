@@ -679,7 +679,8 @@ last request."
                  (funcall (plist-get args :resolve)
                           '((type . "skill")
                             (name . "demo")
-                            (message . "use demo skill"))))))
+                            (message . "use demo skill")
+                            (display . "/demo now"))))))
       (hermes-test-with-chat-buffer
        (insert "/demo now")
        (hermes-chat-send)
@@ -688,7 +689,9 @@ last request."
        (should (equal dispatch-arg "now"))
        (should (equal submit-text "use demo skill"))
        (let ((text (buffer-string)))
-         (should (string-match-p "loading skill: demo" text))
+         ;; the typed prompt stays the user turn, not a loading banner
+         (should (string-match-p "^> /demo now$" text))
+         (should-not (string-match-p "loading skill" text))
          ;; the full skill payload is sent to the agent but never echoed
          (should-not (string-match-p "use demo skill" text)))))))
 
@@ -727,10 +730,74 @@ last request."
        (should (equal submits '("first")))
        (should (equal (hermes-test--queued-contents)
                       '("use demo while busy")))
-       (should (string-match-p "loading skill: demo" (buffer-string)))
+       (should (string-match-p "Queued next message: /demo now" (buffer-string)))
        (funcall callback '(:type done :session-id "sid-active"))
        (hermes-test--emit-dashboard-idle client)
        (should (equal submits '("use demo while busy" "first")))))))
+
+(ert-deftest hermes-chat-command-skill-shows-typed-invocation ()
+  "The user turn keeps the typed prompt; the payload stays model-facing.
+A gateway that sends no display still shows the rebuilt invocation."
+  (dolist (display '(nil "/demo now"))
+    (let (submitted)
+      (hermes-test-with-chat-buffer
+       (let ((hermes-chat--submit-function
+              (lambda (content &optional shown)
+                (setq submitted (list content shown)))))
+         (hermes-chat--handle-command-result
+          (delq nil (list '(type . "skill") '(name . "demo")
+                          '(message . "use demo skill")
+                          (and display (cons 'display display))))
+          "now")
+         (should (equal (car submitted) "use demo skill"))
+         (should (equal (cadr submitted) (or display "/demo now"))))))))
+
+(ert-deftest hermes-chat-command-skill-reports-stacked-notice ()
+  "A stacked skill invocation keeps its notice and the typed invocation."
+  (let (submitted)
+    (hermes-test-with-chat-buffer
+     (let ((hermes-chat--submit-function
+            (lambda (content &optional shown)
+              (setq submitted (list content shown)))))
+       (hermes-chat--handle-command-result
+        '((type . "skill") (name . "demo") (message . "stacked payload")
+          (display . "/demo /other fix it")
+          (notice . "⚡ Loading 2 stacked skills: demo, other"))
+        "/other fix it")
+       (should (equal (car submitted) "stacked payload"))
+       (should (equal (cadr submitted) "/demo /other fix it"))
+       (should (string-match-p "Loading 2 stacked skills: demo, other"
+                               (buffer-string)))
+       (should-not (string-match-p "stacked payload" (buffer-string)))))))
+
+(ert-deftest hermes-chat-command-send-shows-display-not-payload ()
+  "A bundle send renders its display, never the bundle scaffolding."
+  (let ((client (hermes-test--dashboard-client)) submit-text)
+    (cl-letf (((symbol-function 'hermes-dashboard-transport-start)
+               (lambda (&rest _args) client))
+              ((symbol-function 'hermes-dashboard-transport-session-create)
+               (lambda (_client &rest args)
+                 (setq args (hermes-test--released-create-args args))
+                 (funcall (plist-get args :resolve)
+                          '((session_id . "sid-active")))))
+              ((symbol-function 'hermes-dashboard-transport-prompt-submit)
+               (lambda (_client text &rest _args)
+                 (setq submit-text text)))
+              ((symbol-function 'hermes-dashboard-transport-slash-exec)
+               (lambda (_client _command &rest args)
+                 (funcall (plist-get args :resolve)
+                          '((type . "send")
+                            (message . "bundle payload")
+                            (display . "/probe do it")
+                            (notice . "⚡ Loading bundle: probe (2 skills)"))))))
+      (hermes-test-with-chat-buffer
+       (insert "/probe do it")
+       (hermes-chat-send)
+       (should (equal submit-text "bundle payload"))
+       (let ((text (buffer-string)))
+         (should (string-match-p "^> /probe do it$" text))
+         (should (string-match-p "Loading bundle: probe (2 skills)" text))
+         (should-not (string-match-p "bundle payload" text)))))))
 
 (ert-deftest hermes-chat-command-prefill-preserves-edited-composer ()
   "Delayed prefill retains literal text separately, even after typing is undone."

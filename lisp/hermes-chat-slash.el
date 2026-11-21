@@ -1340,27 +1340,47 @@ Interactively, a prefix argument prompts for the focus topic."
         (hermes-chat--dashboard-slash-exec name next-arg (substring content 1)))
     (user-error "Command alias target missing")))
 
-(defun hermes-chat--handle-send-result (message &optional notice)
-  "Handle command-dispatch MESSAGE with optional NOTICE."
+(defun hermes-chat--handle-send-result (message &optional notice display)
+  "Handle command-dispatch MESSAGE with optional NOTICE and DISPLAY.
+DISPLAY is the text shown as the user turn instead of MESSAGE, which stays
+model-facing scaffolding."
   (when (hermes-transport--non-empty-string notice)
     (hermes-chat--insert-local-status notice 'done))
   (cond
    ((not (hermes-transport--non-empty-string message))
     (user-error "Command returned no message to send"))
    ((hermes-chat--active-turn-p)
-    (hermes-chat--queue-content message))
+    (hermes-chat--queue-content message nil display))
    (t
-    (hermes-chat--dashboard-queue-or-submit message (current-buffer)))))
+    (hermes-chat--dashboard-queue-or-submit message (current-buffer) display))))
 
-(defun hermes-chat--handle-skill-result (message name)
-  "Send skill MESSAGE to the agent, echoing a compact loading line for NAME.
-The dispatch returns the full skill payload (the agent needs it); the
-transcript shows only \"loading skill: NAME\", not the whole skill."
+(defun hermes-chat--skill-invocation (name arg display)
+  "Return the user turn for a dispatched skill NAME invoked with ARG.
+DISPLAY is the gateway's projection of the typed invocation, which also
+covers bundles and stacked skills; NAME and ARG rebuild that invocation when
+the gateway sends none, so the prompt is never swapped for a loading line."
+  (or (hermes-transport--non-empty-string display)
+      (let ((text (string-join
+                   (delq nil
+                         (list (when-let* ((bare (hermes-chat--command-name name)))
+                                 (concat "/" bare))
+                               (hermes-transport--non-empty-string arg)))
+                   " ")))
+        (unless (string-empty-p text) text))))
+
+(defun hermes-chat--handle-skill-result (message name arg display notice)
+  "Send skill MESSAGE to the agent, echoing its invocation NAME ARG.
+DISPLAY, the gateway's projection of the typed invocation, wins over the one
+rebuilt from NAME and ARG; NOTICE reports stacked and skipped skills.  The
+dispatch returns the full skill payload, which the agent needs and the
+transcript never echoes."
   (unless (hermes-transport--non-empty-string message)
     (user-error "Skill returned no content to load"))
-  (let ((display (format "⚡ loading skill: %s"
-                         (or (hermes-transport--non-empty-string name) "skill"))))
-    (hermes-chat--dashboard-queue-or-submit message (current-buffer) display)))
+  (when (hermes-transport--non-empty-string notice)
+    (hermes-chat--insert-local-status notice 'done))
+  (hermes-chat--dashboard-queue-or-submit
+   message (current-buffer)
+   (hermes-chat--skill-invocation name arg display)))
 
 (defun hermes-chat--prefill-input (message)
   "Replace the input tail with MESSAGE."
@@ -1396,11 +1416,15 @@ When INPUT-EDITED is non-nil, retain MESSAGE for explicit manual recovery."
     ("send"
      (hermes-chat--handle-send-result
       (hermes-chat--result-string result 'message)
-      (hermes-chat--result-string result 'notice)))
+      (hermes-chat--result-string result 'notice)
+      (hermes-chat--result-string result 'display)))
     ("skill"
      (hermes-chat--handle-skill-result
       (hermes-chat--result-string result 'message)
-      (hermes-chat--result-string result 'name)))
+      (hermes-chat--result-string result 'name)
+      arg
+      (hermes-chat--result-string result 'display)
+      (hermes-chat--result-string result 'notice)))
     ("prefill"
      (hermes-chat--handle-prefill-result
       (hermes-chat--result-string result 'message)

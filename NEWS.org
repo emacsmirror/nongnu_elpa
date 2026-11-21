@@ -8,6 +8,7 @@
   - ui: The dashboard no longer prints a "No live Hermes chat buffers / Press c to open Chat" empty-state card
     With no chats open it shows just the =[c] Chat= and =[r] Resume session= action cards.
   - Long results of chat commands such as =/status= land in the transcript
+  - Invoking a skill from a chat, for example =/demo now=, keeps the typed prompt as the user turn instead of replacing it with a =loading skill:=
 
 * Version 0.9.3 (unreleased)
 
