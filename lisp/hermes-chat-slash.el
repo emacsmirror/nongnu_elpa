@@ -868,33 +868,35 @@ parent's description, so a narrowed list still says what the pair does."
           (push (cons (concat "/" name " " sub) description) rows))))
     (nreverse rows)))
 
-(defun hermes-chat--command-completion-table (rows)
-  "Return a completion table over ROWS that annotates each candidate.
-ROWS are (CANDIDATE . ANNOTATION) cells; catalogue order is kept."
-  (let ((candidates (mapcar #'car rows)))
-    (lambda (string predicate action)
-      (if (eq action 'metadata)
-          `(metadata
-            (category . hermes-slash-command)
-            (annotation-function
-             . ,(lambda (candidate)
-                  (when-let* ((annotation (cdr (assoc candidate rows))))
-                    (and (not (string-empty-p annotation))
-                         (concat "  " (propertize annotation 'face 'shadow))))))
-            (display-sort-function . identity)
-            (cycle-sort-function . identity))
-        (complete-with-action action candidates string predicate)))))
+(defun hermes-chat--command-completion-table (rows-cell)
+  "Return a completion table over the live rows in ROWS-CELL.
+ROWS-CELL is a cons whose car holds (CANDIDATE . ANNOTATION) cells.  It
+stays empty until the catalog lands, which is what lets the prompt open
+before the request is answered; catalogue order is kept."
+  (lambda (string predicate action)
+    (if (eq action 'metadata)
+        `(metadata
+          (category . hermes-slash-command)
+          (annotation-function
+           . ,(lambda (candidate)
+                (when-let* ((annotation (cdr (assoc candidate (car rows-cell)))))
+                  (and (not (string-empty-p annotation))
+                       (concat "  " (propertize annotation 'face 'shadow))))))
+          (display-sort-function . identity)
+          (cycle-sort-function . identity))
+      (complete-with-action action (mapcar #'car (car rows-cell))
+                            string predicate))))
 
 (defvar hermes-chat--command-history nil
   "Minibuffer history for `hermes-chat-show-commands'.")
 
-(defun hermes-chat--read-command-choice (rows)
-  "Read one command from ROWS in the minibuffer and return the text.
+(defun hermes-chat--read-command-choice (rows-cell)
+  "Read one command in the minibuffer, from the live rows in ROWS-CELL.
 Candidates are annotated with their descriptions.  Free text is
 accepted, so an argument or a command missing from the catalog can still
 be typed."
   (completing-read "Hermes command: "
-                   (hermes-chat--command-completion-table rows)
+                   (hermes-chat--command-completion-table rows-cell)
                    nil nil nil 'hermes-chat--command-history))
 
 (defun hermes-chat--insert-command (command buffer lifetime)
@@ -922,49 +924,93 @@ An existing draft is never edited: COMMAND goes to the kill ring instead."
         (select-window window)
         (goto-char (point-max))))))
 
-(defun hermes-chat--choose-command (rows buffer lifetime)
-  "Read one of ROWS in the minibuffer and insert it into chat BUFFER.
-BUFFER and LIFETIME identify the chat that owns the catalog; an empty
-choice inserts nothing."
-  (when-let* ((choice (hermes-chat--read-command-choice rows))
-              (command (hermes-transport--non-empty-string
-                        (string-trim choice))))
-    (hermes-chat--insert-command command buffer lifetime)))
+(defun hermes-chat--command-result-rows (rows-cell result)
+  "Publish catalog RESULT into ROWS-CELL and report it in the echo area.
+A warning and an empty catalog are announced while the prompt is open, so
+the user knows what is missing without leaving the minibuffer."
+  (setcar rows-cell (hermes-chat--command-choice-rows result))
+  (when-let* ((warning (hermes-transport--non-empty-string
+                        (hermes-chat--result-string result 'warning))))
+    (message "%s" warning))
+  (unless (car rows-cell)
+    (message "No slash commands in the catalog")))
 
-(defun hermes-chat--show-command-choice (result buffer lifetime)
-  "Prompt for one command from catalog RESULT and insert it into BUFFER.
-BUFFER's chat must still own LIFETIME.  A catalog warning is reported in
-the echo area; an empty catalog falls back to the
-`hermes-chat-commands-mode' listing."
-  (let ((warning (hermes-chat--result-string result 'warning))
-        (rows (hermes-chat--command-choice-rows result)))
-    (when (hermes-transport--non-empty-string warning)
-      (message "%s" warning))
-    (if rows
-        (hermes-chat--choose-command rows buffer lifetime)
-      (display-buffer (hermes-chat--commands-view result buffer lifetime)))))
+(defvar-local hermes-chat--commands-pending nil
+  "Token of the command catalog request this chat is waiting for.
+While non-nil the composer is read-only, so the prompt's command cannot
+race text typed into the composer behind it.")
+
+(defun hermes-chat--commands-lock (token)
+  "Make this buffer's composer read-only until TOKEN's request settles."
+  (setq hermes-chat--commands-pending token)
+  (hermes-chat--composer-read-only-apply
+   "the command list is still loading"))
+
+(defun hermes-chat--commands-unlock (&optional token)
+  "Release the composer lock, unless TOKEN belongs to a newer request.
+Return non-nil when this call released the lock, so a superseded or
+retired request can drop its result.  With no lock held this is a no-op,
+which keeps buffer cleanup from touching an unlocked composer."
+  (when (and hermes-chat--commands-pending
+             (or (null token) (eq token hermes-chat--commands-pending)))
+    (setq hermes-chat--commands-pending nil)
+    (hermes-chat--composer-read-only-apply nil)
+    t))
 
 (defun hermes-chat-show-commands ()
   "Read a slash command from the dashboard catalog in the minibuffer.
 Each candidate is annotated with its description and each subcommand is
 offered as \"/COMMAND SUB\".  The chosen command is inserted into this
 chat's composer; an existing draft is never edited, so the command goes
-to the kill ring instead.  The catalog never enters the transcript.  The
-catalog is fetched first and the prompt opens when it lands."
+to the kill ring instead.  The catalog never enters the transcript.
+
+The prompt opens as the request leaves and the catalog fills it when it
+lands, so keys typed while the list is still loading reach the
+minibuffer instead of being dropped.  The composer stays read-only for
+the whole exchange.  A catalog with no commands at all falls back to the
+`hermes-chat-commands-mode' listing."
   (interactive nil hermes-chat-mode)
-  (let ((buffer (current-buffer))
-        (lifetime hermes-chat--lifecycle-generation)
-        (client (hermes-chat--dashboard-control-client)))
-    (hermes-dashboard-transport-commands-catalog
-     client
-     :resolve (lambda (result)
-                (hermes-chat--in-lifetime buffer lifetime
-                  (setq hermes-chat--commands-cache
-                        (hermes-chat--catalog-candidates result))
-                  (hermes-chat--show-command-choice result buffer lifetime)))
-     :reject (lambda (message)
-               (hermes-chat--in-lifetime buffer lifetime
-                 (hermes-chat--command-error message))))))
+  (let* ((buffer (current-buffer))
+         (lifetime hermes-chat--lifecycle-generation)
+         (client (hermes-chat--dashboard-control-client))
+         (token (list 'commands))
+         (rows-cell (list nil))
+         (request (list :settled nil :result nil :failed nil :closed nil))
+         (choice nil))
+    (hermes-chat--commands-lock token)
+    (unwind-protect
+        (progn
+          (hermes-dashboard-transport-commands-catalog
+           client
+           :resolve (lambda (result)
+                      (hermes-chat--in-lifetime buffer lifetime
+                        (setf (plist-get request :settled) t
+                              (plist-get request :result) result)
+                        (unless (plist-get request :closed)
+                          (hermes-chat--command-result-rows rows-cell result))
+                        (setq hermes-chat--commands-cache
+                              (hermes-chat--catalog-candidates result))))
+           :reject (lambda (message)
+                     (hermes-chat--in-lifetime buffer lifetime
+                       (setf (plist-get request :settled) t
+                             (plist-get request :failed) message)
+                       (if (plist-get request :closed)
+                           (hermes-chat--command-error message)
+                         (message "%s" message)))))
+          (setq choice (hermes-chat--read-command-choice rows-cell)))
+      (setf (plist-get request :closed) t)
+      (hermes-chat--commands-unlock token))
+    (let ((command (hermes-transport--non-empty-string
+                    (string-trim (or choice "")))))
+      (cond
+       (command
+        (hermes-chat--insert-command command buffer lifetime))
+       ((plist-get request :failed)
+        (hermes-chat--in-lifetime buffer lifetime
+          (hermes-chat--command-error (plist-get request :failed))))
+       ((and (plist-get request :settled) (null (car rows-cell)))
+        (display-buffer (hermes-chat--commands-view (plist-get request :result)
+                                                   buffer lifetime)))))))
 
 ;;; Commands help buffer
 
@@ -1304,6 +1350,7 @@ When INPUT-EDITED is non-nil, retain MESSAGE for explicit manual recovery."
 (hermes-chat-register-submit-inhibit-function
  #'hermes-chat--command-submit-inhibit-reason)
 (hermes-chat-register-cleanup-function #'hermes-chat--command-stop)
+(hermes-chat-register-cleanup-function #'hermes-chat--commands-unlock)
 
 (provide 'hermes-chat-slash)
 ;;; hermes-chat-slash.el ends here

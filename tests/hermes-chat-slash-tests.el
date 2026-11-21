@@ -298,6 +298,87 @@ last request."
        (should (equal (hermes-chat-input-string) "draft"))
        (should (equal (current-kill 0) "/steer keep going"))))))
 
+(ert-deftest hermes-chat-commands-prompt-opens-before-the-catalog ()
+  "Typing during the fetch reaches the open prompt, not a dead composer."
+  (let ((client (hermes-test--dashboard-client))
+        (catalog hermes-test--slash-command-catalog)
+        resolve prompts)
+    (cl-letf (((symbol-function 'hermes-dashboard-transport-start)
+               (lambda (&rest _args) client))
+              ((symbol-function 'hermes-dashboard-transport-commands-catalog)
+               (lambda (_client &rest args)
+                 (setq resolve (plist-get args :resolve))))
+              ((symbol-function 'completing-read)
+               (lambda (_prompt table &rest _args)
+                 (setq prompts (1+ (or prompts 0)))
+                 ;; The prompt is up before the catalog arrives.
+                 (should hermes-chat--commands-pending)
+                 (should hermes-chat--composer-read-only)
+                 (goto-char (point-max))
+                 (should-error (insert "x") :type 'text-read-only)
+                 (should-not (all-completions "" table))
+                 ;; The catalog lands while the prompt waits for input.
+                 (funcall resolve catalog)
+                 (should (equal (all-completions "" table)
+                                '("/queue" "/steer" "/goal status" "/goal pause"
+                                  "/config get" "/config set")))
+                 "/queue")))
+      (hermes-test-with-chat-buffer
+       (insert "draft")
+       (hermes-chat-show-commands)
+       (should (= prompts 1))
+       (should-not hermes-chat--commands-pending)
+       (should-not hermes-chat--composer-read-only)
+       ;; The trailing boundary is writable again, and the draft untouched.
+       (should (get-text-property (1- (hermes-chat--input-position))
+                                  'rear-nonsticky))
+       (should (equal (hermes-chat-input-string) "draft"))
+       (should (equal (current-kill 0) "/queue"))
+       (insert " more")
+       (should (equal (hermes-chat-input-string) "draft more"))))))
+
+(ert-deftest hermes-chat-commands-failure-releases-composer-lock ()
+  "A failed catalog fetch reports itself and gives the composer back."
+  (let ((client (hermes-test--dashboard-client))
+        reject)
+    (cl-letf (((symbol-function 'hermes-dashboard-transport-start)
+               (lambda (&rest _args) client))
+              ((symbol-function 'hermes-dashboard-transport-commands-catalog)
+               (lambda (_client &rest args)
+                 (setq reject (plist-get args :reject))))
+              ((symbol-function 'completing-read)
+               (lambda (&rest _args)
+                 (should hermes-chat--commands-pending)
+                 (funcall reject "catalog unavailable")
+                 "")))
+      (hermes-test-with-chat-buffer
+       (hermes-chat-show-commands)
+       (should-not hermes-chat--commands-pending)
+       (should-not hermes-chat--composer-read-only)
+       ;; The failure lands in the transcript once the prompt closes.
+       (should (cl-some (lambda (entry)
+                          (string-match-p "catalog unavailable"
+                                          (or (plist-get entry :content) "")))
+                        (hermes-chat--entries)))
+       (goto-char (point-max))
+       (insert "typing")
+       (should (equal (hermes-chat-input-string) "typing"))))))
+
+(ert-deftest hermes-chat-commands-unlock-ignores-a-newer-request ()
+  "Only the request that owns the lock may release it."
+  (hermes-test-with-chat-buffer
+   (let ((first (list 'first))
+         (second (list 'second)))
+     (hermes-chat--commands-lock first)
+     (hermes-chat--commands-lock second)
+     (should-not (hermes-chat--commands-unlock first))
+     (should hermes-chat--composer-read-only)
+     (should (eq hermes-chat--commands-pending second))
+     (should (hermes-chat--commands-unlock second))
+     (should-not hermes-chat--composer-read-only)
+     ;; Nothing to release once unlocked, so buffer cleanup stays inert.
+     (should-not (hermes-chat--commands-unlock)))))
+
 (ert-deftest hermes-chat-commands-empty-choice-inserts-nothing ()
   "RET on blank input leaves the composer alone."
   (let ((client (hermes-test--dashboard-client))
@@ -316,16 +397,21 @@ last request."
 (ert-deftest hermes-chat-commands-empty-catalog-shows-listing ()
   "A catalog without commands falls back to the browsable listing."
   (let ((client (hermes-test--dashboard-client))
-        (catalog '((pairs . ()) (warning . "skill discovery unavailable"))))
+        (catalog '((pairs . ()) (warning . "skill discovery unavailable")))
+        prompted)
     (cl-letf (((symbol-function 'hermes-dashboard-transport-start)
                (lambda (&rest _args) client))
               ((symbol-function 'hermes-dashboard-transport-commands-catalog)
                (lambda (_client &rest args)
                  (funcall (plist-get args :resolve) catalog)))
               ((symbol-function 'completing-read)
-               (lambda (&rest _args) (ert-fail "Empty catalog must not prompt"))))
+               (lambda (_prompt table &rest _args)
+                 (setq prompted t)
+                 (should-not (all-completions "" table))
+                 "")))
       (hermes-test-with-chat-buffer
        (hermes-chat-show-commands)
+       (should prompted)
        (let ((view (hermes-buffer--find "*Hermes Commands*"
                                         'hermes-chat-commands-mode)))
          (unwind-protect
@@ -336,24 +422,29 @@ last request."
            (kill-buffer view)))))))
 
 (ert-deftest hermes-chat-commands-retired-chat-never-inserts ()
-  "A catalog that lands after the chat's lifetime is dropped unprompted."
+  "A catalog landing after the chat's lifetime leaves the prompt empty."
   (let ((client (hermes-test--dashboard-client))
         (catalog hermes-test--slash-command-catalog)
-        resolve prompted)
+        (cache 'missing)
+        resolve)
     (cl-letf (((symbol-function 'hermes-dashboard-transport-start)
                (lambda (&rest _args) client))
               ((symbol-function 'hermes-dashboard-transport-commands-catalog)
                (lambda (_client &rest args)
                  (setq resolve (plist-get args :resolve))))
               ((symbol-function 'completing-read)
-               (lambda (&rest _args) (setq prompted t) "/queue")))
+               (lambda (_prompt table &rest _args)
+                 ;; The chat is torn down while the prompt waits.
+                 (setq hermes-chat--lifecycle-generation
+                       (hermes-chat--next-lifetime-token)
+                       hermes-chat--commands-cache cache)
+                 (funcall resolve catalog)
+                 (should-not (all-completions "" table))
+                 (should (eq hermes-chat--commands-cache cache))
+                 "/queue")))
       (hermes-test-with-chat-buffer
-       (hermes-chat-show-commands)
-       (should resolve)
-       (setq hermes-chat--lifecycle-generation
-             (hermes-chat--next-lifetime-token))
-       (funcall resolve catalog)
-       (should-not prompted)
+       ;; The choice cannot reach a chat whose lifetime moved on.
+       (should-error (hermes-chat-show-commands) :type 'user-error)
        (should (equal (hermes-chat-input-string) ""))))))
 
 (ert-deftest hermes-chat-slash-key-opens-menu-in-empty-composer ()
