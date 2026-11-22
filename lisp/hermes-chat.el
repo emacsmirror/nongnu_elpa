@@ -2154,7 +2154,7 @@ MODEL-LABEL is the profile's provider/model string, or nil when unknown."
 CANDIDATES is a (NAME . MODEL-LABEL) alist; the annotation shows the model."
   (lambda (name)
     (when-let* ((model (cdr (assoc name candidates))))
-      (concat "  " (propertize model 'face 'shadow)))))
+      (concat "  " (propertize model 'face 'completions-annotations)))))
 
 (defun hermes-chat--existing-dashboard-client ()
   "Return a live dashboard client for the current Hermes instance, or nil."
@@ -3393,12 +3393,18 @@ the gateway cwd while it differs from the chat's project root."
                                  (hermes-transport--non-empty-string
                                   (plist-get hermes-chat--status-state :activity))
                                  (hermes-chat--divergent-directory-label))))
-             (parts (delq nil (list title attention
-                                    (and detail
-                                         (propertize (string-join detail " · ")
-                                                     'face 'shadow))))))
+             (parts (delq nil
+                          (list title attention
+                                (and detail
+                                     (propertize
+                                      (string-join detail " · ")
+                                      'face
+                                      'completions-annotations))))))
         (and parts
-             (concat "  " (string-join parts (propertize " · " 'face 'shadow))))))))
+             (concat "  " (string-join
+                           parts
+                           (propertize " · " 'face
+                                       'completions-annotations))))))))
 
 (defun hermes-chat--switch-candidates (buffers current)
   "Return (NAME . BUFFER) for chat BUFFERS in completion order, CURRENT last.

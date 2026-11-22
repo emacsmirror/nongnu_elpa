@@ -1407,7 +1407,7 @@
                "\\`  [0-9]\\{4\\}-[0-9]\\{2\\}-[0-9]\\{2\\}T[0-9]\\{2\\}:[0-9]\\{2\\}:[0-9]\\{2\\}[+-][0-9]\\{4\\}, msgs: 3\\'"
                first))
       (should (eq (get-text-property 2 'face (funcall annotation "First"))
-                  'shadow)))
+                  'completions-annotations)))
     (should (string-suffix-p ", msgs: 0" (funcall annotation "Second")))
     ;; The table reads the live cell, so rows landing after it was built show up.
     (setcar rows-cell nil)

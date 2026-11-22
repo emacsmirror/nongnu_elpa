@@ -3291,6 +3291,8 @@ DEL still keeps its global deleting meaning there."
   (let* ((cands '(("default" . "openai/gpt-5.5") ("alpha" . nil)))
          (annotate (hermes-chat--profile-annotation-function cands)))
     (should (string-match-p "openai/gpt-5.5" (funcall annotate "default")))
+    (should (eq (get-text-property 2 'face (funcall annotate "default"))
+                'completions-annotations))
     (should-not (funcall annotate "alpha"))
     (should-not (funcall annotate "unknown"))))
 

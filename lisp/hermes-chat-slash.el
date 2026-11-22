@@ -890,7 +890,9 @@ before the request is answered; catalogue order is kept."
            . ,(lambda (candidate)
                 (when-let* ((annotation (cdr (assoc candidate (car rows-cell)))))
                   (and (not (string-empty-p annotation))
-                       (concat "  " (propertize annotation 'face 'shadow))))))
+                       (concat "  " (propertize
+                                     annotation
+                                     'face 'completions-annotations))))))
           (display-sort-function . identity)
           (cycle-sort-function . identity))
       (complete-with-action action (mapcar #'car (car rows-cell))

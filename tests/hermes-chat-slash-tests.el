@@ -269,7 +269,8 @@ last request."
            (let ((annotation (funcall annotate "/queue")))
              (should (equal (substring-no-properties annotation)
                             "  Queue next message"))
-             (should (eq (get-text-property 2 'face annotation) 'shadow)))
+             (should (eq (get-text-property 2 'face annotation)
+                         'completions-annotations)))
            ;; A subcommand names its parent when the parent has no description.
            (should (equal (substring-no-properties (funcall annotate "/goal status"))
                           "  subcommand of /goal")))

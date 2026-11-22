@@ -290,7 +290,7 @@
     ;; Catalogue facts are quiet; only the current model is marked.
     (let ((facts (funcall annotate "claude · Anthropic (anthropic)")))
       (should (equal (substring-no-properties facts) "  1M ctx · $3/$15 · reasoning"))
-      (should (eq (get-text-property 2 'face facts) 'shadow)))
+      (should (eq (get-text-property 2 'face facts) 'completions-annotations)))
     (should (equal (substring-no-properties
                     (funcall annotate "haiku · Anthropic (anthropic)"))
                    "  free"))
@@ -1161,9 +1161,9 @@
              (lambda (_prompt collection &rest _)
                (cl-incf reads)
                (when (= reads 1)
-		 (with-current-buffer owner
+                 (with-current-buffer owner
                    (call-interactively #'hermes-chat-switch-model))
-		 (hermes-test--model-picker-reply client (car requests) "Qwen"))
+                 (hermes-test--model-picker-reply client (car requests) "Qwen"))
                (if (and cancel (equal (car (all-completions "" collection)) "Qwen · local"))
                    "" (car (all-completions "" collection))))))
        (setq hermes-chat--dashboard-client client)

@@ -880,7 +880,7 @@ It names the session's start time in ISO 8601 and its message count."
                               (or (hermes-sessions--started-at session)
                                   "unknown date")
                               (hermes-sessions--message-count session))
-                      'face 'shadow)))
+                      'face 'completions-annotations)))
 
 (defun hermes-sessions--resume-label (session)
   "Return the completion label naming SESSION."

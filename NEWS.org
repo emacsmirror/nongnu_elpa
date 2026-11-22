@@ -9,6 +9,7 @@
     With no chats open it shows just the =[c] Chat= and =[r] Resume session= action cards.
   - Long results of chat commands such as =/status= land in the transcript
   - Invoking a skill from a chat, for example =/demo now=, keeps the typed prompt as the user turn instead of replacing it with a =loading skill:=
+  - Completion annotations in Hermes prompts - command descriptions, model details, session times, profile models, chat switcher details and the onboarding API tag - use the standard =completions-annotations= face instead of =shadow=, so they follow the theme's annotation styling.
 
 * Version 0.9.3 (unreleased)
 
