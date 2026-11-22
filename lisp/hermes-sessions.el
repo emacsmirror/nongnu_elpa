@@ -864,23 +864,28 @@ without attaching or changing its live session."
 (defvar hermes-sessions--resume-history nil
   "Minibuffer history for `hermes-sessions--read-resume-choice'.")
 
+(defconst hermes-sessions--timestamp-format "%Y-%m-%d %H:%M:%S"
+  "Format of the start timestamp in the resume prompt annotation.")
+
 (defun hermes-sessions--started-at (session)
-  "Return SESSION's start time as an ISO 8601 string, or nil."
+  "Return SESSION's start time in `hermes-sessions--timestamp-format', or nil.
+Numeric start times are formatted as local time; ISO 8601 strings are
+parsed first so their offset is applied."
   (let ((value (hermes-transport--get session 'started_at)))
     (cond
      ((numberp value)
-      (format-time-string "%Y-%m-%dT%H:%M:%S%z" (seconds-to-time value)))
-     ((and (stringp value) (not (string-empty-p value))) value))))
+      (format-time-string hermes-sessions--timestamp-format
+                          (seconds-to-time value)))
+     ((and (stringp value) (not (string-empty-p value)))
+      (ignore-errors
+        (format-time-string hermes-sessions--timestamp-format
+                            (date-to-time value)))))))
 
 (defun hermes-sessions--resume-annotation (session)
   "Return the completion annotation for SESSION.
-It names the session's start time in ISO 8601 and its message count."
-  (concat "  "
-          (propertize (format "%s, msgs: %s"
-                              (or (hermes-sessions--started-at session)
-                                  "unknown date")
-                              (hermes-sessions--message-count session))
-                      'face 'completions-annotations)))
+It is the session's start time and nothing else."
+  (when-let* ((time (hermes-sessions--started-at session)))
+    (concat "  " (propertize time 'face 'completions-annotations))))
 
 (defun hermes-sessions--resume-label (session)
   "Return the completion label naming SESSION."
@@ -936,7 +941,7 @@ before the request is answered; the backend's order is kept."
 (defun hermes-sessions--read-resume-choice ()
   "Read a session to resume in the minibuffer and return it, or nil.
 Offer every session in the current listing as its title, annotated with
-its ISO 8601 start time and message count.  The listing is fetched before
+its start time.  The listing is fetched before
 the prompt opens, announced with `hermes-sessions--resume-loading-message'
 while it is still arriving, so the prompt never opens on an empty list.
 A trimmed input that names no candidate is returned as a session carrying

@@ -3043,9 +3043,9 @@ Over the dashboard transport the prior messages are fetched and rendered; the
 durable session continues on send.
 
 Interactively, read a session with completion: every session the dashboard
-lists is offered by title and annotated with its ISO 8601 start time and
-message count.  Typed text that names no listed session is taken as a
-session id, so an unlisted session can still be resumed."
+lists is offered by title and annotated with its start time.  Typed text
+that names no listed session is taken as a session id, so an unlisted
+session can still be resumed."
   (interactive
    (let* ((instance (hermes-instance-resolve))
           (choice (let ((hermes-instance instance))

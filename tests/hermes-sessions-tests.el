@@ -1391,24 +1391,36 @@
                  (runtime_revision . 0) (runtime_generation . 0)))
       (should (eq seen guard)))))
 
-(ert-deftest hermes-sessions-resume-choice-offers-titles-with-time-and-count ()
-  "The resume prompt offers titles annotated with ISO time and message count."
+(ert-deftest hermes-sessions-resume-choice-offers-titles-with-timestamp ()
+  "The resume prompt annotates titles with the start timestamp alone."
   (let* ((sessions '(((id . "s1") (title . "First") (message_count . 3)
                       (started_at . 1770000000))
                      ((id . "s2") (title . "Second") (message_count . 0)
-                      (started_at . 1770003600.5))))
+                      (started_at . "2026-02-02T02:40:00+0000"))))
          (rows-cell (list (hermes-sessions--resume-rows sessions)))
          (table (hermes-sessions--resume-table rows-cell))
          (annotation (completion-metadata-get
-                      (completion-metadata "" table nil) 'annotation-function)))
-    (should (equal (all-completions "" table) '("First" "Second")))
-    (let ((first (substring-no-properties (funcall annotation "First"))))
-      (should (string-match-p
-               "\\`  [0-9]\\{4\\}-[0-9]\\{2\\}-[0-9]\\{2\\}T[0-9]\\{2\\}:[0-9]\\{2\\}:[0-9]\\{2\\}[+-][0-9]\\{4\\}, msgs: 3\\'"
-               first))
-      (should (eq (get-text-property 2 'face (funcall annotation "First"))
-                  'completions-annotations)))
-    (should (string-suffix-p ", msgs: 0" (funcall annotation "Second")))
+                      (completion-metadata "" table nil) 'annotation-function))
+         (zone (current-time-zone)))
+    (unwind-protect
+        (progn
+          (set-time-zone-rule "UTC0")
+          (should (equal (all-completions "" table) '("First" "Second")))
+          (should (equal (substring-no-properties (funcall annotation "First"))
+                         "  2026-02-02 02:40:00"))
+          (should (eq (get-text-property 2 'face (funcall annotation "First"))
+                      'completions-annotations))
+          ;; An ISO 8601 string is parsed and reformatted, not passed through.
+          (should (equal
+                   (substring-no-properties (funcall annotation "Second"))
+                   "  2026-02-02 02:40:00")))
+      (set-time-zone-rule zone))
+    ;; A session with no usable start time carries no annotation at all.
+    (setcar rows-cell '((("Third" . ((id . "s3") (title . "Third"))))))
+    (should-not (funcall annotation "Third"))
+    (setcar rows-cell '((("Fourth" . ((id . "s4") (title . "Fourth")
+                                      (started_at . "not a time"))))))
+    (should-not (funcall annotation "Fourth"))
     ;; The table reads the live cell, so rows landing after it was built show up.
     (setcar rows-cell nil)
     (should-not (all-completions "" table))))
