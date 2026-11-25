@@ -260,12 +260,15 @@ last request."
          (should (equal prompt "Hermes command: "))
          (let* ((metadata (completion-metadata "" table nil))
                 (annotate (completion-metadata-get metadata 'annotation-function)))
-           ;; Subcommands follow their parent, in catalogue order.
+           ;; Candidates reach the table in catalogue order; the display
+           ;; order is Emacs's own, not pinned with identity sorts.
            (should (equal (all-completions "" table)
                           '("/queue" "/steer" "/goal status" "/goal pause"
                             "/config get" "/config set")))
-           (should (eq (completion-metadata-get metadata 'display-sort-function)
-                       #'identity))
+           (should-not (completion-metadata-get
+                        metadata 'display-sort-function))
+           (should-not (completion-metadata-get
+                        metadata 'cycle-sort-function))
            (let ((annotation (funcall annotate "/queue")))
              (should (equal (substring-no-properties annotation)
                             "  Queue next message"))
