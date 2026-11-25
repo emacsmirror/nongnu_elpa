@@ -30,7 +30,7 @@
         let
           pkgs = import nixpkgs { inherit system; };
           lib = pkgs.lib;
-          version = "0.9.4";
+          version = "0.9.5";
 
           emacs = pkgs.emacs30-nox or pkgs.emacs;
           emacsPackages = pkgs.emacsPackagesFor emacs;

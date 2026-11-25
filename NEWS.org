@@ -1,6 +1,6 @@
 #+title: emacs-hermes Changelog
 
-* Version 0.9.5 (unreleased)
+* Version 0.9.5 (2026-11-25)
 
   - chat:bugfix: History-based slash command list ordering
 
