@@ -268,10 +268,13 @@ Whether using transient or not."
 
 (ert-deftest mastodon-toot-tag-test ()
   "Test `mastodon-toot-tag-regex'.
-Tags may contain - _, and must contain 1 non-digit."
+Tags may contain _ (but not - or anything else), and must contain 1
+non-digit."
   ;; should match:
-  (let ((strs '("#test" "#123t" "#te-st" "#t3est" "#t3-est"
-                "#t_3est" "#t_st")))
+  ;; not allowed: #_123, #123
+  ;; alllowed: #_234t #1_2 #_te
+  (let ((strs '("#test" "#123t" "#te_st"  "#t3est" "#t_3est"
+                "#_123t" "#12t123"))) ;; FIXME handle #1_2 but not #_12
     (mapcar
      (lambda (str)
        (with-temp-buffer

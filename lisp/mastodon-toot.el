@@ -271,11 +271,13 @@ send.")
    (| "'" word-boundary))) ; boundary or possessive
 
 (defvar mastodon-toot-tag-regex
+  ;; not allowed: #_123, #123
+  ;; alllowed: #_234t #1_2 #_te
   (rx (| (any ?\( "\n" "\t" " ") bol)
       (group-n 2 ?#
                ;; mandate at least 1 non-digit:
                (0+ (any "_" alnum)) ; "-" not allowed by mastodon
-               (1+ (any "_" alpha))
+               (1+ (any alpha)) ;; non-digit also means non-_
                ;;(not (any space digit)))
                (0+ (any "_" alnum)))
       (| "'" word-boundary))) ; boundary or possessive
