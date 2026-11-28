@@ -1,6 +1,10 @@
 #+title: simple-httpd.el - News
 #+language: en
 
+* Development
+
+- Mark =http-def-file-servlet=, =with-httpd-buffer= and =httpd-resolve-proc= as obsolete.
+
 * Version 1.8 (2026-11-13)
 
 - Fix reentrancy issue (#32). Ensure that every client gets its own buffer.
