@@ -490,7 +490,7 @@ Set by `hermes-dashboard--check-auth' to surface a provider-onboarding card.")
             "\n")
     (dolist (detail (hermes-dashboard--format-chat-detail node))
       (insert "    " detail "\n"))
-    (insert (propertize (concat "    RET open   i interrupt   s steer   a respond"
+    (insert (propertize (concat "    RET open   i interrupt   a respond"
                                 "   k kill\n")
                         'face 'hermes-dashboard-muted))
     (hermes-dashboard--add-card-properties

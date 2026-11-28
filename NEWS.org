@@ -3,9 +3,9 @@
 * Version 0.9.6 (unreleased)
 
   - The dashboard binds =s= to =hermes-list-sessions=; =S= is now unbound
-  - The dashboard drops its steer action together with the
-    =hermes-dashboard-steer= command.  Steering stays available from a chat
-    buffer with =C-c C-s=
+  - The dashboard drops its steer action: the popup entry, the chat cards'
+    =s steer= hint and the =hermes-dashboard-steer= command are gone.
+    Steering stays available from a chat buffer with =C-c C-s=
 
 * Version 0.9.5 (2026-11-25)
 

@@ -432,12 +432,12 @@
      (hermes-test-with-dashboard-buffer
       (let ((case-fold-search nil))
         (should (string-match-p
-                 "RET open +i interrupt +s steer +a respond +k kill"
+                 "RET open +i interrupt +a respond +k kill"
                  (buffer-string)))
         (goto-char (point-min))
         (search-forward chat-name)
         (should (string-match-p
-                 "RET open +i interrupt +s steer +a respond +k kill"
+                 "RET open +i interrupt +a respond +k kill"
                  (buffer-substring (line-beginning-position)
                                    (progn (forward-line 3)
                                           (line-end-position))))))))))
