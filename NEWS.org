@@ -1,5 +1,12 @@
 #+title: emacs-hermes Changelog
 
+* Version 0.9.6 (unreleased)
+
+  - The dashboard binds =s= to =hermes-list-sessions=; =S= is now unbound
+  - The dashboard drops its steer action together with the
+    =hermes-dashboard-steer= command.  Steering stays available from a chat
+    buffer with =C-c C-s=
+
 * Version 0.9.5 (2026-11-25)
 
   - chat:bugfix: History-based slash command list ordering

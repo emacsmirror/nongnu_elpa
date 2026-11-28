@@ -166,8 +166,6 @@ Set by `hermes-dashboard--check-auth' to surface a provider-onboarding card.")
   "i" ("Interrupt" hermes-dashboard-interrupt
        :inapt-if (lambda () (hermes-dashboard--chat-unavailable-p
                             #'hermes-chat--interrupt-unavailable-p)))
-  "s" ("Steer / send" hermes-dashboard-steer
-       :inapt-if #'hermes-dashboard--chat-unavailable-p)
   "a" ("Answer prompt" hermes-dashboard-respond
        :inapt-if (lambda () (hermes-dashboard--chat-unavailable-p
                             (lambda () (not (hermes-chat--pending-prompt-p))))))
@@ -245,7 +243,7 @@ Set by `hermes-dashboard--check-auth' to surface a provider-onboarding card.")
   "r" ("Resume session" hermes-chat-resume-session)
   "k" ("Kill chat buffer" hermes-dashboard-kill-chat
        :inapt-if #'hermes-dashboard--chat-unavailable-p)
-  "S" ("Sessions" hermes-list-sessions)
+  "s" ("Sessions" hermes-list-sessions)
   "v" ("Selected chat" :keymap hermes-dash-chat-map
        :inapt-if #'hermes-dashboard--chat-unavailable-p)
   :row
@@ -839,12 +837,6 @@ dashboard URL, so it re-fetches automatically after the configured URL changes."
   (interactive nil hermes-dashboard-mode)
   (with-current-buffer (hermes-dashboard--selected-chat-buffer)
     (call-interactively #'hermes-chat-interrupt)))
-
-(defun hermes-dashboard-steer ()
-  "Steer the Hermes chat selected by the dashboard card at point."
-  (interactive nil hermes-dashboard-mode)
-  (with-current-buffer (hermes-dashboard--selected-chat-buffer)
-    (call-interactively #'hermes-chat-steer-message)))
 
 (defun hermes-dashboard-respond ()
   "Respond to a prompt in the Hermes chat selected at point."
