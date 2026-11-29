@@ -123,7 +123,7 @@
   :readme "README.md"
   :news "CHANGELOG.md")
 
- (codex-ide		:url "https://git.thanosapollo.org/emacs-codex-ide"
+ (codex-ide		:url nil
   :lisp-dir "lisp")
 
  (coffee-mode		:url "https://github.com/defunkt/coffee-mode")
@@ -392,9 +392,6 @@
   ;; the most trivial of changes.
   :manual-sync t) ;Author prefers manual control.
 
- ;; (gnosis                :url "https://git.thanosapollo.org/gnosis"
- ;;  :doc "doc/gnosis.texi")
-
  (gnu-apl-mode		:url "https://github.com/lokedhs/gnu-apl-mode"
   ;; :doc "texi/gnu-apl-mode.texi" ; the manual is currently empty
   :ignored-files ("Makefile"))
@@ -518,8 +515,7 @@
  (j-mode		:url "https://github.com/zellio/j-mode"
   :ignored-files ("LICENSE"))
 
- (jabber		:url "https://git.thanosapollo.org/emacs-jabber"
-  ;; Was "https://codeberg.org/emacs-jabber/emacs-jabber"
+ (jabber		:url nil
   ;; :doc "jabber.texi"
   :news "CHANGELOG.org"
   :lisp-dir "lisp")
