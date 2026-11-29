@@ -1144,7 +1144,7 @@ Callback is `mastodon-notifications--update-check-cb'."
 
 (defun mastodon-notifications--update-check-cb (resp)
   "Callback functions for handling unread notifs count response RESP."
-  (let ((count (alist-get 'count resp)))
+  (when-let* ((count (alist-get 'count resp)))
     (when (> count 0)
       ;; (message "%s" (current-buffer)) ;; => *mastodon-home* / *messages*
 

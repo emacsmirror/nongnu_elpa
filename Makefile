@@ -12,9 +12,13 @@ ORG_ARGS = --batch $(ORG_PATH) -l org -l ol-man
 ORG_EVAL1 = --funcall org-texinfo-export-to-texinfo
 ORG_EVAL2 = --funcall org-texinfo-export-to-info
 
+CLIFF = $$(git-cliff -l)
+CLIFF_U = $$(git-cliff -u)
+CAT = $$(cat changelog.md)
+
 ## ################################################################
 
-.PHONY: infoclean tests testsclean
+.PHONY: infoclean tests testsclean build buildclean changes changes-unreleased
 
 all: $(PKG).info dir
 
@@ -32,6 +36,12 @@ build:
 
 buildclean:
 	cask clean-elc
+
+changes:
+	echo "$(CLIFF)\n\n$(CAT)" > changelog.md && pandoc -i changelog.md -o changelog.org
+
+changes-unreleased:
+	echo "$(CLIFF_U)\n\n$(CAT)" > changelog.md && pandoc -i changelog.md -o changelog.org
 
 ## ################################################################
 

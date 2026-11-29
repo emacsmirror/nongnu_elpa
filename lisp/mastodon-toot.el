@@ -271,12 +271,15 @@ send.")
    (| "'" word-boundary))) ; boundary or possessive
 
 (defvar mastodon-toot-tag-regex
+  ;; not allowed: #_123, #123
+  ;; alllowed: #_234t #1_2 #_te
   (rx (| (any ?\( "\n" "\t" " ") bol)
       (group-n 2 ?#
                ;; mandate at least 1 non-digit:
-               (zero-or-more (any "-_" alnum))
-               (one-or-more (not (any space digit)))
-               (zero-or-more (any "-_" alnum)))
+               (0+ (any "_" alnum)) ; "-" not allowed by mastodon
+               (1+ (any alpha)) ;; non-digit also means non-_
+               ;;(not (any space digit)))
+               (0+ (any "_" alnum)))
       (| "'" word-boundary))) ; boundary or possessive
 
 (defvar mastodon-toot-emoji-regex
@@ -792,7 +795,8 @@ CANCEL means the toot was not sent, so we save the toot text as a draft."
     (unless (eq mastodon-toot-current-toot-text nil)
       (when cancel
         (cl-pushnew mastodon-toot-current-toot-text
-                    mastodon-toot-draft-toots-list :test #'string=)))
+                    mastodon-toot-draft-toots-list :test #'string=)
+        (persist-save 'mastodon-toot-draft-toots-list))) ;; don't wait for exit to save
     ;; prevent some weird bug when cancelling a non-empty toot:
     (delete #'mastodon-toot--save-toot-text after-change-functions)
     (quit-window 'kill)
@@ -815,6 +819,7 @@ Pushes `mastodon-toot-current-toot-text' to
   (unless (string= mastodon-toot-current-toot-text nil)
     (cl-pushnew mastodon-toot-current-toot-text
                 mastodon-toot-draft-toots-list :test 'string=)
+    (persist-save 'mastodon-toot-draft-toots-list) ;; don't wait for exit to save
     (message "Draft saved!")))
 
 (defun mastodon-toot--empty-p (&optional text-only)
@@ -1797,8 +1802,10 @@ e.g. `mastodon-toot-send' -> Send."
   (let* ((str (symbol-name cmd))
          (re "mastodon-toot-\\(.*\\)$")
          (str2 (save-match-data
-                 (string-match re str)
-                 (match-string 1 str))))
+                 ;; allow non-matching strings (custom additions)
+                 (if (string-match re str)
+                     (match-string 1 str)
+                   str))))
     (capitalize (replace-regexp-in-string "-" " " str2))))
 
 (defun mastodon-toot--format-kbind (kbind)
@@ -2107,6 +2114,7 @@ Added to `after-change-functions' in new toot buffers."
 (defun mastodon-toot-open-draft-toot ()
   "Prompt for a draft and compose a toot with it."
   (interactive)
+  (persist-load 'mastodon-toot-draft-toots-list) ;; load in case another emacs saved
   (if mastodon-toot-draft-toots-list
       (let ((text (completing-read "Select draft toot: "
                                    mastodon-toot-draft-toots-list
@@ -2117,6 +2125,7 @@ Added to `after-change-functions' in new toot buffers."
                      (y-or-n-p "Replace current text with draft?"))
             (cl-pushnew mastodon-toot-current-toot-text
                         mastodon-toot-draft-toots-list)
+            (persist-save 'mastodon-toot-draft-toots-list) ;; don't wait for exit to save
             (goto-char
              (cdr (mastodon-tl--find-property-range 'toot-post-header
                                                     (point-min))))
@@ -2131,6 +2140,7 @@ Added to `after-change-functions' in new toot buffers."
 (defun mastodon-toot-delete-draft-toot ()
   "Prompt for a draft toot and delete it."
   (interactive)
+  (persist-load 'mastodon-toot-draft-toots-list) ;; load in case another emacs saved
   (if (not mastodon-toot-draft-toots-list)
       (user-error "No drafts to delete")
     (let ((draft (completing-read "Select draft to delete: "
@@ -2138,12 +2148,14 @@ Added to `after-change-functions' in new toot buffers."
                                   nil t)))
       (setq mastodon-toot-draft-toots-list
             (cl-delete draft mastodon-toot-draft-toots-list :test #'equal))
+      (persist-save 'mastodon-toot-draft-toots-list) ;; don't wait for exit to save
       (message "Draft deleted!"))))
 
 (defun mastodon-toot-delete-all-drafts ()
   "Delete all drafts."
   (interactive)
   (setq mastodon-toot-draft-toots-list nil)
+  (persist-save 'mastodon-toot-draft-toots-list) ;; don't wait for exit to save
   (message "All drafts deleted!"))
 
 
