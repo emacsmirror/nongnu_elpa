@@ -465,7 +465,7 @@
 		  "helm-pkg.el" "helm-regexp.el" "helm-ring.el" "helm-semantic.el" "helm-shell.el"
 		  "helm-sys.el" "helm-tags.el" "helm-types.el" "helm-utils.el" "helm-x-files.el"))
 
- (hermes		:url "https://git.thanosapollo.org/emacs-hermes"
+ (hermes		:url "https://github.com/yurii-tov/emacs-hermes"
   :lisp-dir "lisp")
 
  (hideshowvis           :url "https://github.com/sheijk/hideshowvis")
