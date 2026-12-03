@@ -1,6 +1,6 @@
 #+title: emacs-hermes Changelog
 
-* Version 0.9.6 (unreleased)
+* Version 0.9.6 (2026-12-03)
 
   - The dashboard binds =s= to =hermes-list-sessions=; =S= is now unbound
   - The dashboard drops its steer action: the popup entry, the chat cards'

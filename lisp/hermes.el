@@ -5,7 +5,7 @@
 ;; Author: Thanos Apollo <public@thanosapollo.org>
 ;; Maintainer: Yurii Tovarnov <jurystepanovich@gmail.com>
 ;; Assisted-by: Hermes:MoA
-;; Version: 0.9.5
+;; Version: 0.9.6
 ;; URL: https://github.com/yurii-tov/emacs-hermes
 ;; Keywords: tools, convenience
 ;; Package-Requires: ((emacs "29.1") (keymap-popup "0.4.0") (websocket "1.15") (markdown-mode "2.6"))
