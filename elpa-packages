@@ -49,8 +49,7 @@
 
  ;; (async-await		:url "https://github.com/chuntaro/emacs-async-await")
 
- (au-themes             :url "https://github.com/szymonwilczek/au-themes"
-  )
+ (au-themes             :url "https://github.com/szymonwilczek/au-themes")
 
  (auto-dim-other-buffers :url "https://github.com/mina86/auto-dim-other-buffers.el"
   :readme "README.md"
