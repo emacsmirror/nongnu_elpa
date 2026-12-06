@@ -427,8 +427,8 @@ is-function-exit-point could be unknown status."
     (save-excursion
       (goto-char begin)
       (while (search-forward keyword end t)
-        (when (not (evilmi-sdk-font-p (point)
-                                      evilmi-ignored-fonts))
+        ;; check keyword's first character's font face
+        (when (not (evilmi-sdk-font-p (match-beginning 0) evilmi-ignored-fonts))
           (setq rlt keyword))))
     rlt))
 
