@@ -41,15 +41,18 @@
     (("foreach") () ("endforeach") "MONOGAMY")
     (("macro") () ("endmacro") "MONOGAMY")
     (("while") () ("endwhile") "MONOGAMY")
+    (("block") () ("endblock") "MONOGAMY")
     (("function") () ("endfunction") "MONOGAMY")))
 
 ;;;###autoload
 (defun evilmi-cmake-get-tag ()
+  "Get open tag."
   (evilmi-sdk-get-tag evilmi-cmake-match-tags
                       evilmi-cmake-extract-keyword-howtos))
 
 ;;;###autoload
 (defun evilmi-cmake-jump (info num)
+  "Jump to the close tag with INFO and NUM."
   (evilmi-sdk-jump info
                    num
                    evilmi-cmake-match-tags
