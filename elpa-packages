@@ -238,6 +238,8 @@
   :doc "elpher.texi"
   :ignored-files ("Makefile" "ISSUES.org" "RELEASE" "config.mk"))
 
+ (elspell               :url "https://github.com/astoff/elspell")
+
  (emacsql		:url "https://github.com/magit/emacsql"
   ;; The author of this package views its branch in the NonGNU ELPA
   ;; repository as nothing but a distribution mechanism, and requests
