@@ -2,7 +2,6 @@
 
 ;; Copyright (C) 2014-2026 Chen Bin
 
-
 ;; Author: Chen Bin
 
 ;; This file is not part of GNU Emacs.
@@ -24,12 +23,11 @@
 ;; You should have received a copy of the GNU General Public License
 ;; along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
-
-
 ;;; Commentary:
 
 ;;; Code:
 
+(require 'cl-lib)
 (require 'evil-matchit-sdk)
 
 (defvar evilmi-always-simple-jump nil
@@ -56,7 +54,7 @@ If it's t, use simple jump.")
    ;; code: } else {'
    ;; code: "jsonField": {
    ;; Please note css-mode use characters ".:-"
-   ((string-match "^[ \t]*[\(\}]?[.:_a-zA-Z0-9\"-]+.*{ *\\(\/\/.*\\|\/\*[^/]*\*\/\\)?$" cur-line)
+   ((string-match "^[ \t]*[({]?[.:_a-zA-Z0-9\"-]+.*{ *\\(//.*\\|/\\*.*\\*/\\)?$" cur-line)
     (evilmi-forward-and-locate 1))
 
    ;; code "} if (...) {"
@@ -183,7 +181,7 @@ If it's t, use simple jump.")
 
     ;; hack for javascript
     (cond
-     ((string-match "^[ \t]*})\\((.*)\\)?\; *$"
+     ((string-match "^[ \t]*})\\((.*)\\)?;? *$"
                     (evilmi-sdk-curline))
       (line-end-position))
      (t
