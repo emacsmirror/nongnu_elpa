@@ -2008,10 +2008,9 @@ according to the branch type."
         (magit--propertize-face remote 'magit-branch-remote))))
 
 (defun magit-get-push-remote (&optional branch)
-  (and-let ((remote
-             (or (and (or branch (setq branch (magit-get-current-branch)))
-                      (magit-get "branch" branch "pushRemote"))
-                 (magit-get "remote.pushDefault"))))
+  (and-let* ((branch (or branch (magit-get-current-branch)))
+             (remote (or (magit-get "branch" branch "pushRemote")
+                         (magit-get "remote.pushDefault"))))
     (magit--propertize-face remote 'magit-branch-remote)))
 
 (defun magit-get-push-branch (&optional branch verify)
