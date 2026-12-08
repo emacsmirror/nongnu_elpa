@@ -2029,11 +2029,6 @@ according to the branch type."
                (magit-rev-verify target))
            (magit--propertize-face target 'magit-branch-remote)))))
 
-(defun magit-get-@{push}-branch (&optional branch)
-  (and-let* ((branch (magit-ref-abbrev (or branch (magit-get-current-branch))))
-             (target (magit-ref-fullname (concat branch "@{push}"))))
-    (magit-ref-abbrev target)))
-
 (defun magit-get-remote (&optional branch)
   (and (or branch (setq branch (magit-get-current-branch)))
        (let ((remote (magit-get "branch" branch "remote")))
