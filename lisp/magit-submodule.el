@@ -612,6 +612,10 @@ These sections can be expanded to show the respective commits."
         (when-let*
             ((default-directory (expand-file-name module))
              (_(file-exists-p (expand-file-name ".git")))
+             (range (cond-let
+                      ((not (string-match "@{push}" range)) range)
+                      ([branch (save-match-data (magit-get-push-branch))]
+                       (replace-match branch t t range))))
              (all-tags " ")
              (lines (mapcar (lambda (line)
                               (pcase-let*
@@ -622,7 +626,6 @@ These sections can be expanded to show the respective commits."
                                 (setq all-tags (concat all-tags tags))
                                 (list rev msg tags)))
                             (magit-git-lines
-                             "-c" "push.default=current"
                              "log" "--format=%h%x0c%s%x0c%D"
                              "--decorate=full" "--decorate-refs=refs/tags/"
                              range)))
