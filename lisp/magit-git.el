@@ -2029,10 +2029,10 @@ according to the branch type."
            (magit--propertize-face target 'magit-branch-remote)))))
 
 (defun magit-get-remote (&optional branch)
-  (and (or branch (setq branch (magit-get-current-branch)))
-       (let ((remote (magit-get "branch" branch "remote")))
-         (and (not (equal remote "."))
-              remote))))
+  (and-let* ((branch (or branch (magit-get-current-branch)))
+             (remote (magit-get "branch" branch "remote"))
+             (_(not (equal remote "."))))
+    remote))
 
 (defun magit-get-some-remote (&optional branch)
   (or (magit-get-remote branch)
