@@ -1,4 +1,9 @@
 # -*- mode: org -*-
+* v3.7.0    UNRELEASED
+
+- When using the sleeping editor, the visited file was deleted
+  when canceling.  magit/magit#2258
+
 * v3.6.0    2026-11-01
 
 - The sleeping editor is now supported in vterm and eat.  #142
