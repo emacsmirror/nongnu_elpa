@@ -1,5 +1,5 @@
 # -*- mode: org -*-
-* v3.7.0    UNRELEASED
+* v3.7.0    2026-12-09
 
 - When using the sleeping editor, the visited file was deleted
   when canceling.  magit/magit#2258
