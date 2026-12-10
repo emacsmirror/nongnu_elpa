@@ -531,7 +531,16 @@ times per second."
     (setq subed-waveform--update-timer
           (run-with-idle-timer 0.1 nil 'subed-waveform-put-svg))))
 
-(defalias 'subed-waveform-refresh-current-subtitle #'subed-waveform-put-svg)
+(defun subed-waveform-refresh-current-subtitle ()
+  "Clean up overlays for the current subtitle."
+  (interactive)
+  (mapc #'delete-overlay
+        (overlays-in
+         (subed-subtitle-start-pos)
+         (save-excursion (if (subed-forward-subtitle-id) (point)
+                           (point-max)))))
+  (subed-waveform-put-svg))
+
 (defun subed-waveform-put-svg (&rest _)
   "Put or update an overlay with the SVG in the current subtitle.
 Set the relevant variables if necessary.
