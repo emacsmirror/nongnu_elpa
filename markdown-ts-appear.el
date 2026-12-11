@@ -1747,6 +1747,7 @@ Disabling the mode resets `markdown-ts-hide-markup' to its current default."
     (when (buffer-live-p buffer)
       (with-current-buffer buffer
         (markdown-ts-appear--buffer-teardown))))
+  (markdown-ts-appear-table--unload)
   (markdown-ts-appear--set-advice nil)
   nil)
 

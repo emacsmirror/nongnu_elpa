@@ -1842,17 +1842,22 @@
 (ert-deftest markdown-ts-appear-test-unload-cleans-global-state ()
   (skip-unless (treesit-ready-p '(markdown markdown-inline)))
   (unwind-protect
-      (markdown-ts-appear-test--with-buffer "[Emacs](https://www.gnu.org/)\n"
+      (markdown-ts-appear-test--with-buffer
+          "[Emacs](https://www.gnu.org/)\n\n| A | B |\n|---|---|\n| **x** | y |\n"
         (let ((icons (seq-filter
                       (lambda (overlay)
                         (overlay-get overlay 'markdown-ts-appear--link-icon))
                       (overlays-in (point-min) (point-max))))
+              (scratch (treesit-parser-buffer markdown-ts-appear-table--parser))
               (foreign (make-overlay (point-min) (point-max))))
           (should icons)
+          (should (buffer-live-p scratch))
           (markdown-ts-appear-unload-function)
           (should-not markdown-ts-appear-mode)
           (should-not (markdown-ts-appear--active-p))
           (should-not markdown-ts-appear--block-font-lock-settings)
+          (should-not markdown-ts-appear-table--parser)
+          (should-not (buffer-live-p scratch))
           (should-not (advice-function-member-p
                        #'markdown-ts-appear--decoration-filter-copied-text
                        filter-buffer-substring-function))

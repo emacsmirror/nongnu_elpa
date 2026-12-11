@@ -121,6 +121,9 @@ Customize this face's font to keep tables aligned in variable-pitch buffers."
 (defvar markdown-ts-appear-table--query nil
   "Compiled pipe-table query shared by Markdown parsers.")
 
+(defvar markdown-ts-appear-table--parser nil
+  "Shared scratch `markdown-inline' parser for formatted table cells.")
+
 (defvar-local markdown-ts-appear-table--overlays nil
   "Display overlays used for wrapped tables in the current buffer.")
 
@@ -302,8 +305,26 @@ Customize this face's font to keep tables aligned in variable-pitch buffers."
            result)))
       (_ (substring text beg end)))))
 
-(defun markdown-ts-appear-table--cell (node parser &optional math)
-  "Render cell NODE with scratch PARSER and optional inline MATH records."
+(defun markdown-ts-appear-table--inline-parser ()
+  "Return a live scratch parser for inline table-cell syntax."
+  (unless (and (treesit-parser-p markdown-ts-appear-table--parser)
+               (buffer-live-p (treesit-parser-buffer markdown-ts-appear-table--parser)))
+    (setq markdown-ts-appear-table--parser
+          (treesit-parser-create
+           'markdown-inline
+           (generate-new-buffer " *markdown-ts-appear-table*" t))))
+  markdown-ts-appear-table--parser)
+
+(defun markdown-ts-appear-table--unload ()
+  "Delete the shared scratch buffer used for inline table parsing."
+  (when (treesit-parser-p markdown-ts-appear-table--parser)
+    (let ((buffer (treesit-parser-buffer markdown-ts-appear-table--parser)))
+      (setq markdown-ts-appear-table--parser nil)
+      (when (buffer-live-p buffer)
+        (kill-buffer buffer)))))
+
+(defun markdown-ts-appear-table--cell (node &optional math)
+  "Render cell NODE with optional inline MATH records."
   (let* ((beg (treesit-node-start node))
          (text (treesit-node-text node t)))
     (if (and (null math) (not (string-match-p "[\\\\`*_~[!]" text)))
@@ -325,10 +346,11 @@ Customize this face's font to keep tables aligned in variable-pitch buffers."
       ;; GFM unescapes table pipes before parsing inline syntax, even in code.
       (setq text (replace-regexp-in-string "\\\\|" (lambda (match) (substring match 1))
                                           (string-trim text) t t))
-      (with-current-buffer (treesit-parser-buffer parser)
-        (erase-buffer)
-        (insert text)
-        (setq text (markdown-ts-appear-table--inline (treesit-parser-root-node parser) text)))
+      (let ((parser (markdown-ts-appear-table--inline-parser)))
+        (with-current-buffer (treesit-parser-buffer parser)
+          (erase-buffer)
+          (insert text)
+          (setq text (markdown-ts-appear-table--inline (treesit-parser-root-node parser) text))))
       (if math
           (markdown-ts-appear-table--replace-math
            text (lambda (span atom)
@@ -680,21 +702,20 @@ IMAGES records the upstream overlays and images used for this row."
          (math (markdown-ts-appear-math--table-spans (treesit-node-start table) (treesit-node-end table)))
          (images (seq-some (lambda (span) (nth 2 span)) math))
          ;; markdown-ts-mode does not provide inline parsers for table cells.
-         ;; Reuse one scratch parser; plain cells need no inline parsing at all.
-         (cells (with-temp-buffer
-                  (let ((parser (treesit-parser-create 'markdown-inline)) (remaining math))
-                    (mapcar (lambda (row)
-                              (unless (equal (treesit-node-type row) "pipe_table_delimiter_row")
-                                (mapcar (lambda (cell)
-                                          (let (spans)
-                                            (while (and remaining (< (caar remaining) (treesit-node-end cell)))
-                                              (let ((span (pop remaining)))
-                                                (when (and (<= (treesit-node-start cell) (car span))
-                                                           (<= (cadr span) (treesit-node-end cell)))
-                                                  (push span spans))))
-                                            (markdown-ts-appear-table--cell cell parser (nreverse spans))))
-                                        (markdown-ts-appear-table--row-cells row))))
-                            rows))))
+         ;; Plain cells skip inline parsing; formatted cells share one parser.
+         (remaining math)
+         (cells (mapcar (lambda (row)
+                          (unless (equal (treesit-node-type row) "pipe_table_delimiter_row")
+                            (mapcar (lambda (cell)
+                                      (let (spans)
+                                        (while (and remaining (< (caar remaining) (treesit-node-end cell)))
+                                          (let ((span (pop remaining)))
+                                            (when (and (<= (treesit-node-start cell) (car span))
+                                                       (<= (cadr span) (treesit-node-end cell)))
+                                              (push span spans))))
+                                        (markdown-ts-appear-table--cell cell (nreverse spans))))
+                                    (markdown-ts-appear-table--row-cells row))))
+                        rows))
          (aligns (mapcar
                   (lambda (cell)
                     (let ((text (string-trim (treesit-node-text cell t))))

@@ -606,9 +606,9 @@
         (set-window-buffer second (current-buffer))
         (markdown-ts-appear-stop)
         (cl-letf (((symbol-function 'markdown-ts-appear-table--cell)
-                   (lambda (node parser &optional math)
-                      (cl-incf calls)
-                     (funcall cell-function node parser math))))
+                   (lambda (node &optional math)
+                     (cl-incf calls)
+                     (funcall cell-function node math))))
           (markdown-ts-appear-table--render))
         (should (= 4 calls))
         (dolist (window (list first second first))
@@ -1244,6 +1244,32 @@
         (should-not (marker-buffer (car region)))
         (should-not (memq #'markdown-ts-appear--before-change before-change-functions))
         (should-not (memq #'markdown-ts-appear--evil-insert evil-insert-state-entry-hook))))))
+
+(ert-deftest markdown-ts-appear-table-test-lazy-shared-inline-parser ()
+  (skip-unless (treesit-ready-p '(markdown markdown-inline)))
+  (markdown-ts-appear-table--unload)
+  (let ((create (symbol-function 'treesit-parser-create))
+        (inline-creates 0))
+    (cl-letf (((symbol-function 'treesit-parser-create)
+               (lambda (language &rest args)
+                 (when (eq language 'markdown-inline)
+                   (cl-incf inline-creates))
+                 (apply create language args))))
+      (markdown-ts-appear-table-test--with-buffer
+          "| A | B |\n|---|---|\n| plain | cells |\n\n| C | D |\n|---|---|\n| more | text |\n" 30
+        (should (= inline-creates 0))
+        (should-not markdown-ts-appear-table--parser))
+      (markdown-ts-appear-table-test--with-buffer
+          "| A | B |\n|---|---|\n| **bold** | `code` |\n\n| C | D |\n|---|---|\n| *em* | [x](y) |\n" 30
+        (markdown-ts-appear-table--render 24)
+        (should (= inline-creates 1))
+        (let ((scratch (treesit-parser-buffer markdown-ts-appear-table--parser)))
+          (should (buffer-live-p scratch))
+          (kill-buffer scratch)
+          (markdown-ts-appear-table--render 24)
+          (should (= inline-creates 2))
+          (markdown-ts-appear-table--unload)
+          (should-not markdown-ts-appear-table--parser))))))
 
 (provide 'markdown-ts-appear-table-test)
 ;;; markdown-ts-appear-table-test.el ends here
