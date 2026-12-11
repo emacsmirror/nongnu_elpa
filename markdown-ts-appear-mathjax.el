@@ -399,22 +399,24 @@ INLINE applies the dollar-closing whitespace/digit checks. Return its start."
 
 ;;; Images and reveal
 
+(defconst markdown-ts-appear-mathjax--font-probe
+  (propertize "x" 'face 'markdown-ts-latex)
+  "Sample string used to measure the realized math font in a window.")
+
 (defun markdown-ts-appear-mathjax--image (ov entry)
   "Return a theme/font matched image for OV's ready ENTRY."
   (when-let* ((svg (plist-get entry :svg))
               (window (get-buffer-window (current-buffer) t))
-              ((display-images-p (window-frame window))))
-    (let* ((position (overlay-start ov))
-           (color (save-excursion
-                    (goto-char position) (font-lock-ensure position (min (point-max) (1+ position)))
-                    (apply #'format "#%02x%02x%02x"
-                            (mapcar (lambda (v) (/ v 257))
-                                    (color-values
-                                     (or (face-foreground 'markdown-ts-latex (window-frame window) t)
-                                         (face-foreground 'default (window-frame window) t)))))))
-           (font (or (font-at position window) (font-at 0 window "x")))
+              (frame (window-frame window))
+              ((display-images-p frame)))
+    (let* ((color (apply #'format "#%02x%02x%02x"
+                         (mapcar (lambda (v) (/ v 257))
+                                 (color-values
+                                  (or (face-foreground 'markdown-ts-latex frame t)
+                                      (face-foreground 'default frame t))))))
+           (font (font-at 0 window markdown-ts-appear-mathjax--font-probe))
            (height (if font (aref (aref (font-get-glyphs font 0 1 "x") 0) 7)
-                     (/ (frame-char-height (window-frame window)) 2.0)))
+                     (/ (frame-char-height frame) 2.0)))
            (style (list (overlay-get ov 'markdown-ts-appear-mathjax--key) color height markdown-ts-appear-mathjax-scale)))
       (or (gethash style markdown-ts-appear-mathjax--images)
           (puthash style

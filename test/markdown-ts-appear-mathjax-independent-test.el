@@ -453,5 +453,34 @@
               (should-not (markdown-ts-appear-mathjax--bundle)))))
       (delete-directory directory t))))
 
+(ert-deftest markdown-ts-appear-mathjax-test-image-avoids-fontifying-buffer ()
+  (save-window-excursion
+    (with-temp-buffer
+      (switch-to-buffer (current-buffer))
+      (insert "Before $x^2$ after\n")
+      (let ((ov (make-overlay 8 13))
+            (markdown-ts-appear-mathjax--images (make-hash-table :test #'equal))
+            probed)
+        (overlay-put ov 'markdown-ts-appear-mathjax--key "probe-key")
+        (cl-letf (((symbol-function 'display-images-p) (lambda (&rest _) t))
+                  ((symbol-function 'face-foreground) (lambda (&rest _) "#112233"))
+                  ((symbol-function 'color-values) (lambda (_) '(4369 8738 13107)))
+                  ((symbol-function 'font-lock-ensure)
+                   (lambda (&rest _) (ert-fail "Image sizing must not fontify the buffer")))
+                  ((symbol-function 'font-at)
+                   (lambda (pos window &optional string)
+                     (setq probed (list pos window string
+                                        (and string (get-text-property 0 'face string))))
+                     'mock-font))
+                  ((symbol-function 'font-get-glyphs)
+                   (lambda (_font _from _to _string) (vector (vector 0 0 0 0 0 0 0 8.84))))
+                  ((symbol-function 'create-image)
+                   (lambda (data type data-p &rest props)
+                     (append (list 'image :type type :data data :data-p data-p) props))))
+          (let ((image (markdown-ts-appear-mathjax--image ov appear-mj--entry)))
+            (should (equal probed (list 0 (selected-window) "x" 'markdown-ts-latex)))
+            (should (= 60 (plist-get (cdr image) :width)))
+            (should (string-search "#112233" (plist-get (cdr image) :data)))))))))
+
 (provide 'markdown-ts-appear-mathjax-independent-test)
 ;;; markdown-ts-appear-mathjax-independent-test.el ends here
