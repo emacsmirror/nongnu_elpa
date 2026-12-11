@@ -19,7 +19,6 @@
 (require 'hl-line)
 (require 'markdown-ts-mode)
 
-(declare-function mathjax-available-p "mathjax")
 (declare-function markdown-ts-appear--tracking-p "markdown-ts-appear")
 
 (defgroup markdown-ts-appear-mathjax nil
@@ -161,13 +160,21 @@ MathJax.startup.promise.then(() => {
         (unless (cdr queue) (process-put process 'tail nil))
         (funcall (car queue) data)))))
 
+(defun markdown-ts-appear-mathjax--bundle ()
+  "Return the MathJax worker bundle when it and Node.js are available."
+  (when-let* (((executable-find "node"))
+              (library (or (and (featurep 'mathjax) (symbol-file 'mathjax-render))
+                           (locate-library "mathjax")))
+              (bundle (expand-file-name "math2svg.js" (file-name-directory library)))
+              ((file-readable-p bundle)))
+    bundle))
+
 (defun markdown-ts-appear-mathjax--send (formula display callback)
   "Send FORMULA in DISPLAY style; call CALLBACK with data and optional setup flag."
   (unless (process-live-p markdown-ts-appear-mathjax--process)
-    (unless (and (require 'mathjax nil t) (mathjax-available-p))
-      (error "Install the GNU ELPA mathjax package and Node.js"))
-    (let ((buffer (generate-new-buffer " *appear-mathjax*"))
-          (bundle (expand-file-name "math2svg.js" (file-name-directory (symbol-file 'mathjax-render)))))
+    (let ((bundle (or (markdown-ts-appear-mathjax--bundle)
+                      (error "Install the GNU ELPA mathjax package and Node.js")))
+          (buffer (generate-new-buffer " *appear-mathjax*")))
       (condition-case err
           (setq markdown-ts-appear-mathjax--process
                 (make-process
@@ -784,7 +791,7 @@ With prefix RECOMPILE, invalidate this buffer's cached formulas first."
   (if markdown-ts-appear-mathjax-mode
       (progn
         (unless (and (derived-mode-p 'markdown-ts-mode)
-                     (require 'mathjax nil t) (mathjax-available-p))
+                     (markdown-ts-appear-mathjax--bundle))
           (setq markdown-ts-appear-mathjax-mode nil)
           (user-error "MathJax previews require markdown-ts-mode, the mathjax package and Node.js"))
         (font-lock-add-keywords nil '((markdown-ts-appear-mathjax--fontify)) t)

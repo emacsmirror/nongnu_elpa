@@ -8,7 +8,7 @@
 (require 'markdown-ts-appear-mathjax)
 
 (when (member (getenv "MARKDOWN_TS_APPEAR_REQUIRE_MATHJAX") '("1" "true"))
-  (unless (and (require 'mathjax nil t) (mathjax-available-p))
+  (unless (markdown-ts-appear-mathjax--bundle)
     (error "Required MathJax package or Node.js is unavailable")))
 
 (defconst appear-mj--svg "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"30pt\" height=\"12pt\" viewBox=\"0 -900 3000 1200\"><path d=\"M0 0L1000 0\" stroke=\"currentColor\"/></svg>")
@@ -24,7 +24,7 @@
   (declare (indent 1))
   `(progn
      (skip-unless (and (treesit-ready-p '(markdown markdown-inline))
-                       (require 'mathjax nil t) (mathjax-available-p)))
+                       (markdown-ts-appear-mathjax--bundle)))
      (save-window-excursion
        (with-temp-buffer
          (switch-to-buffer (current-buffer))
@@ -151,7 +151,7 @@
         (should (= 0 calls))))))
 
 (ert-deftest appear-mj-real-worker-cache-isolation-and-failure ()
-  (skip-unless (and (require 'mathjax nil t) (mathjax-available-p)))
+  (skip-unless (markdown-ts-appear-mathjax--bundle))
   (let ((markdown-ts-appear-mathjax-cache-directory (make-temp-file "independent-mathjax-" t))
         (markdown-ts-appear-mathjax--cache (make-hash-table :test #'equal))
         (markdown-ts-appear-mathjax--images (make-hash-table :test #'equal))
@@ -184,8 +184,9 @@
   (let ((require (symbol-function 'require)))
     (cl-letf (((symbol-function 'require)
                (lambda (feature &rest args)
-                 (when (string-prefix-p "latex-to-svg" (symbol-name feature))
-                   (ert-fail "MathJax attempted to load latex-to-svg"))
+                 (when (or (eq feature 'mathjax)
+                           (string-prefix-p "latex-to-svg" (symbol-name feature)))
+                   (ert-fail (format "MathJax attempted to load %s" feature)))
                  (apply require feature args))))
       (appear-mj--buffer "| A | B |\n|---|---|\n| x | $y$ |\n\nAfter\n"
         (markdown-ts-appear-stop)
@@ -435,6 +436,22 @@
         (should-not (overlay-buffer ov))
         (should-not (seq-some (lambda (row) (overlay-get row 'markdown-ts-appear-mathjax--row))
                               (overlays-in (point-min) (point-max))))))))
+
+(ert-deftest markdown-ts-appear-mathjax-test-bundle-discovery-avoids-loading ()
+  (let ((directory (make-temp-file "appear-mj-bundle-" t)))
+    (unwind-protect
+        (let ((library (expand-file-name "mathjax.elc" directory))
+              (bundle (expand-file-name "math2svg.js" directory)))
+          (with-temp-file library (insert ""))
+          (cl-letf (((symbol-function 'featurep) (lambda (_) nil))
+                    ((symbol-function 'locate-library) (lambda (_) library))
+                    ((symbol-function 'executable-find) (lambda (_) "/usr/bin/node")))
+            (should-not (markdown-ts-appear-mathjax--bundle))
+            (with-temp-file bundle (insert ""))
+            (should (equal (markdown-ts-appear-mathjax--bundle) bundle))
+            (cl-letf (((symbol-function 'executable-find) (lambda (_) nil)))
+              (should-not (markdown-ts-appear-mathjax--bundle)))))
+      (delete-directory directory t))))
 
 (provide 'markdown-ts-appear-mathjax-independent-test)
 ;;; markdown-ts-appear-mathjax-independent-test.el ends here
