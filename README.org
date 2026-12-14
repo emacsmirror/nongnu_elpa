@@ -1,5 +1,7 @@
 #+title: Elspell — Hunspell-compatible spell checker in pure Emacs Lisp
 
+#+html: <p align="center"><a href="http://elpa.nongnu.org/nongnu/elspell.html"><img alt="GNU ELPA" src="https://elpa.nongnu.org/nongnu/elspell.svg"/></a></p>
+
 #+begin_quote
 [!NOTE]
 This package includes LLM-generated code.
@@ -10,7 +12,7 @@ nearly fully compatible with Hunspell and typically achieves 10% to
 30% of the native C++ library performance.
 
 This package only supplies a spellchecking API.  For an actual user
-interface, see [[https://github.com/astoff/jit-spell][jit-spell]].
+interface, see [[https://elpa.gnu.org/packages/jit-spell.html][jit-spell]].
 
 You will also need some Hunspell dictionaries (=*.aff= and =*.dic=
 files).  They are probably already installed on your system or

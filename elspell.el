@@ -6,7 +6,7 @@
 ;; URL: https://github.com/astoff/elspell
 ;; Keywords: text
 ;; Package-Requires: ((emacs "28.1") (compat "31.1"))
-;; Version: 0
+;; Version: 0.1
 
 ;; This program is free software; you can redistribute it and/or modify
 ;; it under the terms of the GNU General Public License as published by
@@ -41,6 +41,11 @@
 ;; - Words longer than 360 characters are treated as correctly spelled,
 ;;   rather than as misspellings, so that long non-word tokens are not
 ;;   flagged as errors; no suggestions are attempted for them.
+
+;;; News:
+
+;; Version 0.1
+;; - First release.
 
 ;;; Code:
 
