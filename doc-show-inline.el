@@ -101,8 +101,11 @@ Note that the `background' is initialized using
 (defvar doc-show-inline-mode-defaults
   (list
    (cons 'c-mode (list :filter #'doc-show-inline-filter-for-cc-mode))
-   (cons 'cc-mode (list :filter #'doc-show-inline-filter-for-cc-mode))
-   (cons 'objc-mode (list :filter #'doc-show-inline-filter-for-cc-mode)))
+   (cons 'c++-mode (list :filter #'doc-show-inline-filter-for-cc-mode))
+   (cons 'objc-mode (list :filter #'doc-show-inline-filter-for-cc-mode))
+   (cons 'c-ts-mode (list :filter #'doc-show-inline-filter-for-cc-mode))
+   (cons 'c++-ts-mode (list :filter #'doc-show-inline-filter-for-cc-mode))
+   (cons 'objc-ts-mode (list :filter #'doc-show-inline-filter-for-cc-mode)))
   "An association-list of default functions.")
 
 (defcustom doc-show-inline-use-logging nil
@@ -294,8 +297,11 @@ where positive values brighten and negative values darken."
 ;; Currently only C/C++ has custom support, other languages will work in principle
 ;; if their doc-strings are stored externally and support `xref'.
 
-(defun doc-show-inline-filter-for-cc-mode (sym)
-  "Return non-nil when this SYM should be checked for a doc-string.
+(defconst doc-show-inline--cc-define-regexp "[ \t]*#[ \t]*define[ \t]+"
+  "Match a C/C++ `#define' at the start of a line.")
+
+(defun doc-show-inline-filter-for-cc-mode (_sym)
+  "Return non-nil when the symbol at the point should be checked for a doc-string.
 
 The point will be located over the symbol (typically at its beginning),
 the point should not be moved by this function."
@@ -304,20 +310,27 @@ the point should not be moved by this function."
     (cond
      ;; Ignore defines, they never have external docs.
      ;; Removing this check would still work but performs an unnecessary lookup.
-     ((string-match-p "[ \t]*#[ \t]*define[ \t]+" prefix)
+     ((string-match-p doc-show-inline--cc-define-regexp prefix)
       nil)
      ;; Ignore static function doc-strings.
      ;; Removing this check would still work but performs an unnecessary lookup.
      ((string-match-p "\\_<static\\_>" prefix)
       nil)
-     ;; Forward declaring structs shouldn't show documentation, e.g:
+     ;; Forward declarations shouldn't show documentation, e.g:
      ;;    struct SomeStruct;
+     ;;    class SomeClass;
      ;; while this is in some sense a personal preference,
      ;; forward declarations are mostly used to prevent warnings when these
-     ;; structs are used as parameters.
+     ;; types are used as parameters.
      ;; It therefore makes sense to ignore them.
-     ((and (string-match-p "^\\_<struct\\_>" prefix)
-           (equal ?\; (char-after (+ (point) (length sym)))))
+     ;;
+     ;; Note this scans the whole line instead of using the point (as the checks
+     ;; above do), since the point is at the beginning of the line for some
+     ;; back-ends (`eglot'). Match a class-key followed by a name and `;' with no
+     ;; opening brace, so type definitions on the same line aren't mistaken for one.
+     ((save-excursion
+        (goto-char (pos-bol))
+        (looking-at-p "[ \t]*\\_<\\(?:struct\\|class\\|union\\|enum\\)\\_>[^{;]*;"))
       nil)
      ;; Including `typedef' rarely gains anything from inlining a doc-string.
      ;; Similar to `struct':
@@ -597,21 +610,41 @@ Argument XREF-BACKEND is used to avoid multiple calls to `xref-find-backend'."
 
               (with-current-buffer buf
                 (goto-char marker)
-                (pcase-let ((`(,pos-beg . ,pos-end) (funcall doc-show-inline-extract-doc sym)))
-                  (when (and pos-beg pos-end)
-                    ;; Ensure the comment is properly syntax highlighted,
-                    ;; note that we could assume this only uses the comment face
-                    ;; however some configurations highlight tags such as TODO
-                    ;; or even for bad spelling, so font lock this text.
-                    (with-demoted-errors "doc-show-inline/font-lock-ensure: %S"
-                      (font-lock-ensure pos-beg pos-end))
+                (cond
+                 ;; Skip macros (`#define'), just as a function call isn't documented.
+                 ;; A macro invocation in the source resolves to its `#define' here,
+                 ;; but the macro's own doc-string isn't what the invocation refers to.
+                 ;; A macro that expands to several declarations also resolves here once
+                 ;; per generated symbol, which would otherwise stack duplicate overlays.
+                 ;;
+                 ;; Note this scans from the line start instead of re-using the filter,
+                 ;; since the point is at the beginning of the line for some back-ends
+                 ;; (`eglot'), leaving nothing before the point for the filter to check.
+                 ((save-excursion
+                    (goto-char (pos-bol))
+                    (looking-at-p doc-show-inline--cc-define-regexp))
+                  (doc-show-inline--log-info
+                   "symbol \"%s\" resolved to a macro in %S at point %d, skipping"
+                   sym
+                   (current-buffer)
+                   (point)))
+                 (t
+                  (pcase-let ((`(,pos-beg . ,pos-end) (funcall doc-show-inline-extract-doc sym)))
+                    (when (and pos-beg pos-end)
+                      ;; Ensure the comment is properly syntax highlighted,
+                      ;; note that we could assume this only uses the comment face
+                      ;; however some configurations highlight tags such as TODO
+                      ;; or even for bad spelling, so font lock this text.
+                      (with-demoted-errors "doc-show-inline/font-lock-ensure: %S"
+                        (font-lock-ensure pos-beg pos-end))
 
-                    (with-demoted-errors "doc-show-inline-fontify-hook: %S"
-                      (run-hook-with-args 'doc-show-inline-fontify-hook pos-beg pos-end))
+                      (with-demoted-errors "doc-show-inline-fontify-hook: %S"
+                        (run-hook-with-args 'doc-show-inline-fontify-hook pos-beg pos-end))
 
-                    (let ((text
-                           (doc-show-inline--buffer-substring-with-overlay-props pos-beg pos-end)))
-                      (push text text-results))))))))))
+                      (let ((text
+                             (doc-show-inline--buffer-substring-with-overlay-props
+                              pos-beg pos-end)))
+                        (push text text-results))))))))))))
 
     (cond
      (text-results
