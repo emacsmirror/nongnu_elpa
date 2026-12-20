@@ -13,11 +13,11 @@ Available via `melpa <https://melpa.org/#/hl-block-mode>`__.
 Options
 =======
 
-``hl-block-bracket``: ``"{"``.
-   (string or null) bracket to use, set to ``nil`` to match all bracket types.
+``hl-block-bracket``: ``(list ?{)``
+   (list of characters or null) brackets to use, set to ``nil`` to match all bracket types.
 ``hl-block-delay``: ``0.2``
-   (float) delay in seconds until the drawing the block scope.
-``hl-block-multi-line``: ``t``
+   (float) delay in seconds until drawing the block scope.
+``hl-block-multi-line``: ``nil``
    Skip highlighting blocks that begin and end on the same line.
 ``hl-block-single-level``: ``nil``
    Only highlight a single level of surrounding braces.
@@ -33,7 +33,7 @@ Options
    ``'bracket``:
       Highlight each bracket using a custom face, without changing the background.
 
-      ``hl-block-bracket-face``: ``'(t (:inverse-video t))``
+      ``hl-block-bracket-face``: ``'(:inverse-video t)``
          The face used to highlight brackets.
 
 
@@ -58,4 +58,4 @@ TODO
 
 - Optionally, update instantly (without any delay).
 - Avoid updating overlays when highlights haven't moved.
-- Add default brackets based on the major mode, ``()`` for lisp's, ``{}`` for C/C++ etc.
+- Add default brackets based on the major mode, ``()`` for Lisps, ``{}`` for C/C++ etc.
