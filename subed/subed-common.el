@@ -198,6 +198,16 @@ Return nil if TIME-STRING doesn't match the pattern.")
         (when (looking-at subed--regexp-timestamp)
           (match-string 0))))))
 
+(subed-define-generic-function subtitle-at-point ()
+  "Return the subtitle at point as a list.
+The list is of the form (id start-ms stop-ms text comment)."
+  (list
+   (subed-subtitle-id)
+   (subed-subtitle-msecs-start)
+   (subed-subtitle-msecs-stop)
+   (subed-subtitle-text)
+   (subed-subtitle-comment)))
+
 (defun subed-to-msecs (time-string)
   "Convert TIME-STRING to milliseconds."
   (or (and (stringp time-string) (subed-timestamp-to-msecs time-string))
@@ -799,6 +809,26 @@ before including them."
       (funcall val prev))
     subed-subtitle-list-text-transform-functions subtitles)
    ""))
+
+(defun subed-show-region-text (&optional beg end include-comments)
+  "Show the text from BEG to END.
+If BEG and END are not specified, use the whole buffer.
+If INCLUDE-COMMENTS is non-nil, include the comments.
+If INCLUDE-COMMENTS is a function, call the function on comments
+before including them."
+  (interactive (list (and (use-region-p) (min (point) (mark)))
+                     (and (use-region-p) (max (point) (mark)))
+                     current-prefix-arg))
+  (let ((text (subed-subtitle-list-text
+               (subed-subtitle-list
+                beg
+                end)
+               include-comments)))
+    (with-current-buffer (get-buffer-create "*text*")
+      (erase-buffer)
+      (insert text)
+      (goto-char (point-min))
+      (display-buffer (current-buffer)))))
 
 (defun subed-copy-region-text (&optional beg end include-comments)
   "Copy the text from BEG to END to the kill ring.
@@ -2031,6 +2061,7 @@ If LIST is specified, work on that list instead."
                  (replace-regexp-in-string "<.+?>" "" s))
                current))))))
 
+;;;###autoload
 (defalias 'subed-remove-duplicate-speakers 'subed-delete-duplicate-speakers)
 
 ;;;###autoload
@@ -3187,17 +3218,18 @@ Example:
 
 (defun subed-ffprobe-duration-ms (filename)
   "Use ffprobe to get duration of audio stream in milliseconds of FILENAME."
-  (let ((json
-         (json-read-from-string
-          (with-temp-buffer
-            (call-process
-             subed-ffprobe-executable nil t nil
-             "-v" "error"
-             "-print_format" "json"
-             "-show_streams"
-             "-show_format"
-             (expand-file-name filename))
-            (buffer-string)))))
+  (when-let* ((json
+               (unless (string-match "^https?://" filename)
+                 (json-read-from-string
+                  (with-temp-buffer
+                    (call-process
+                     subed-ffprobe-executable nil t nil
+                     "-v" "error"
+                     "-print_format" "json"
+                     "-show_streams"
+                     "-show_format"
+                     (expand-file-name filename))
+                    (buffer-string))))))
     ;; Check that the file has at least one audio stream.
     (when (eq (seq-find
                (lambda (stream)
@@ -3513,22 +3545,68 @@ string.  When called with \\[universal-argument], use UTC."
     result))
 
 ;;;###autoload
-(defun subed-split-subtitle-lines (beg end)
+(defun subed-split-subtitle-lines (beg end &optional num-lines)
   "Split multi-line subtitles into their own cues from BEG to END.
 If called without a region, split from point to end of buffer."
   (interactive (if (region-active-p)
-                   (list (region-beginning) (region-end))
-                 (list (point) (point-max))))
-  (subed-for-each-subtitle beg end t
-    (subed-jump-to-subtitle-text)
-    (let ((start (point))
-          (end (subed-subtitle-end-pos))
-          subed-mpv-playback-position)
+                   (list (region-beginning)
+                         (region-end)
+                         (if current-prefix-arg
+                             (read-number "Lines: ")
+                           1))
+                 (list (point) (point-max)
+                       (if current-prefix-arg
+                           (read-number "Lines: ")
+                         1))))
+  (setq num-lines (or num-lines 1))
+  (let ((subed-mpv-playback-position nil))
+    (save-restriction
+      (narrow-to-region (subed-subtitle-start-pos) (save-excursion (goto-char end) (subed-subtitle-end-pos)))
       (save-excursion
-        (goto-char end)
-        (while (re-search-backward "\n" (1+ start) t)
-          (save-excursion
-            (subed-split-subtitle)))))))
+        (goto-char beg)
+        (subed-jump-to-subtitle-text)
+        (while (not (eobp))
+          (let ((lines (length (split-string (or (subed-subtitle-text) "") "\n"))))
+            (while (> lines num-lines)
+              (forward-line num-lines)
+              (subed-split-subtitle)
+              (setq lines (length (split-string (or (subed-subtitle-text) "") "\n")))))
+          (or (subed-forward-subtitle-text) (goto-char (point-max))))))))
+
+(defun subed-count-words (beg end)
+  "Display word count for region."
+  (interactive (if (region-active-p)
+                   (list (region-beginning) (region-end))
+                 (list (point-min) (point-max))))
+  (let ((text (subed-subtitle-list-text
+               (subed-subtitle-list
+                beg
+                end))))
+    (with-temp-buffer
+      (insert text)
+      (if (called-interactively-p 'any)
+          (message "%s" (count-words--buffer-format))
+        (count-words (point-min) (point-max))))))
+
+(defun subed-region-bounds (beg end)
+  "Return a cons of start and end of complete subtitles containing BEG and END."
+  (let ((new-end
+         (save-excursion
+           (goto-char end)
+           (subed-subtitle-end-pos)))
+        (new-beg
+         (save-excursion
+           (goto-char beg)
+           (if (subed-subtitle-msecs-start)
+               (subed-subtitle-start-pos)
+             (and (subed-forward-subtitle-start-pos)
+                  (point))))))
+    (cons new-beg new-end)))
+
+(defun subed-narrow-to-region (beg end)
+  "Narrow to the complete subtitles containing BEG and END."
+  (let ((bounds (subed-region-bounds beg end)))
+    (narrow-to-region (car bounds) (cdr bounds))))
 
 (provide 'subed-common)
 ;;; subed-common.el ends here
