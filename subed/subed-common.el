@@ -953,6 +953,19 @@ See `subed-section-comments-list'."
   "Validate format-specific rules."
   nil)
 
+(defun subed-validate-positive-durations ()
+  "Validate that all subtitles have positive duration."
+  (let ((pos (point)))
+    (goto-char (point-min))
+    (while (not (eobp))
+      (if (subed-forward-subtitle-text)
+          (when (< (subed-subtitle-msecs-stop)
+                   (subed-subtitle-msecs-start))
+            (error "Negative duration at %s"
+                   (subed-msecs-to-timestamp (subed-subtitle-msecs-start))))
+        (goto-char (point-max))))
+    (goto-char pos)))
+
 ;;;###autoload
 (defun subed-jump-to-next-long-subtitle ()
   "Go to the next subtitle over `subed-validate-subtitle-too-long-msecs'."

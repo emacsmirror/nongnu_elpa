@@ -191,6 +191,7 @@ Other values aside from the ones specified above will be treated as nil."
 
 (defcustom subed-validate-functions
   '(subed-validate-format
+    subed-validate-positive-durations
     subed-trim-overlap-maybe-check)
   "Functions to validate this buffer.
 Validation functions should throw an error or prompt the user for

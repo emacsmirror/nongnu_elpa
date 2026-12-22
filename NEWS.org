@@ -2,6 +2,31 @@
 
 * subed news
 
+** Version 1.5.6 - 2026-12-22 - Sacha Chua
+
+- New commands:
+  - ~subed-show-region-text~: Quick preview of subtitle text.
+  - ~subed-count-words~: This can help you stay within your word budget.
+  - ~subed-word-data-convert~: Creates a subtitle file based on a word timing JSON or other word data source.
+  - ~subed-fill-and-align-subtitles~: In case you need to wrap long subtitles.
+  - ~subed-jump-to-subtitle-from-player~: Helpful when you want to find the subtitle currently playing.
+  - ~subed-mpv-increase-playback-speed~, ~subed-mpv-decrease-playback-speed~, ~subed-mpv-reset-playback-speed~: Change playback speed.
+  - ~subed-mpv-increase-audio-delay~, ~subed-mpv-decrease-audio-delay~, ~subed-mpv-reset-audio-delay~, ~subed-mpv-set-audio-delay~: Change audio delay.
+- New functions:
+  - ~subed-subtitle-at-point~ returns the subtitle data at point.
+  - ~subed-region-bounds~: Start and end at subtitle boundaries.
+  - ~subed-narrow-to-region~: Start and end at subtitle boundaries.
+  - ~subed-validate-positive-durations~: Validate that subtitles end after they start. Added to ~subed-validate-functions~ by default. Thanks to L.J. for the nudge!
+- Other changes:
+  - ~subed-split-subtitle-lines~ now takes a NUM-LINES argument.
+  - subed-word-data now supports CrispASR JSON files.
+  - subed-vtt now handles the case where you're narrowed to a subtitle with a comment and your point is at the comment.
+  - ~subed-waveform-refresh-current-subtitle~ now deletes overlays in the current subtitle before adding a new one.
+  - Calculating durations with FFmpeg is now more careful about URLs and invalid output.
+  - ~subed-word-data-remove-word-timestamps~ removes extra YouTube clutter.
+  - ~subed-delete-duplicate-lines~ works on a list of subtitles.
+  - ~subed-subtitle-list-include-timestamps-for-chapters-and-speaker-changes~ handles more types of speaker changes, like ~>>~. Set ~subed-other-speaker-changes-regexp~.
+
 ** Version 1.5.5 - 2026-11-18 - Sacha Chua
 
 - New commands:

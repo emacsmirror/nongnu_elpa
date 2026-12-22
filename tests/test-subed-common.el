@@ -4281,6 +4281,26 @@ Baz.
            (goto-char (point-min))
            (subed-jump-to-next-long-subtitle)
            (expect (point) :to-equal (point-max)))))))
+  (describe "Validating"
+    (describe "positive duration"
+      (it "passes with an empty buffer."
+        (with-temp-srt-buffer
+         (let ((subed-validate-functions '(subed-validate-positive-durations)))
+           (subed-validate))))
+      (it "passes with positive-duration subtitles."
+        (with-temp-srt-buffer
+         (insert "1\n00:00:01,000 --> 00:00:01,999\nA\n\n"
+                 "2\n00:00:02,000 --> 00:00:02,999\nB\n\n"
+                 "3\n00:00:03,000 --> 00:00:03,999\nC\n\n")
+         (let ((subed-validate-functions '(subed-validate-positive-durations)))
+           (subed-validate))))
+      (it "fails with negative-duration subtitles."
+        (with-temp-srt-buffer
+         (insert "1\n00:00:01,000 --> 00:00:01,999\nA\n\n"
+                 "2\n00:00:05,000 --> 00:00:02,999\nB\n\n"
+                 "3\n00:00:03,000 --> 00:00:03,999\nC\n\n")
+         (let ((subed-validate-functions '(subed-validate-positive-durations)))
+           (expect (subed-validate) :to-throw 'error))))))
   (describe "Deleting duplicate lines"
     (it "works on lists."
       (expect (subed-delete-duplicate-lines
