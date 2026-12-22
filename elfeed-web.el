@@ -169,7 +169,8 @@ object with any of these properties:
   remove  : array of tags to be removed
   entries : array of web IDs for entries to be modified
 
-The current set of tags for each entry will be returned."
+The current set of tags for each entry will be returned. If any web IDs
+are not found, a 404 will be returned, listing the IDs under missing."
   (let* ((request (caar httpd-request))
          (content (cadr (assoc "Content" httpd-request)))
          (json (ignore-errors (json-read-from-string content)))
@@ -177,15 +178,20 @@ The current set of tags for each entry will be returned."
          (remove (cdr (assoc 'remove json)))
          (webids (cdr (assoc 'entries json)))
          (entries (cl-map 'list #'elfeed-web-lookup webids))
+         (missing (cl-loop for w across webids
+                           for e in entries
+                           unless e
+                           collect w))
          (status
           (cond
            ((not (equal request "PUT")) 405)
            ((null json) 400)
-           ((cl-some #'null entries) 404)
+           (missing 404)
            (t 200))))
     (if (not (eql status 200))
         (progn
-          (princ (json-encode `(:error ,status)))
+          (princ (json-encode `(:error ,status
+                                ,@(when missing `(:missing ,missing)))))
           (httpd-send-header t "application/json" status))
       (cl-loop for entry in entries
                for webid = (elfeed-web-make-webid entry)
