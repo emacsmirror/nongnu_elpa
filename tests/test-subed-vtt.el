@@ -2488,7 +2488,16 @@ This is another test here.
         (with-temp-vtt-buffer
          (insert mock-vtt-comments-data)
          (goto-char (point-max))
-         (expect (subed-subtitle-comment) :to-equal "A comment can go here\nand have more text as needed."))))
+         (expect (subed-subtitle-comment) :to-equal "A comment can go here\nand have more text as needed.")))
+      (it "returns a single-line-comment."
+        (with-temp-vtt-buffer
+         (insert "WEBVTT
+
+NOTE Test
+
+00:00:00.000 --> 00:00:01.000
+Hello world")
+         (expect (subed-subtitle-comment) :to-equal "Test"))))
     (describe "setting the comment"
       (it "sets the comment when there isn't one yet."
         (with-temp-vtt-buffer
