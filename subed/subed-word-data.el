@@ -126,6 +126,58 @@ If FROM-STRING is non-nil, treat FILE as the data itself."
                     results))))
       (nreverse results))))
 
+(defun subed-word-data--extract-words-from-json (file &optional from-string)
+  "Determine JSON format and extract it."
+  (let* ((json-object-type 'alist)
+         (json-array-type 'list)
+         (data (if from-string
+                   (json-read-from-string file)
+                 (json-read-file file))))
+    (if (alist-get 'crispasr data)
+        (subed-word-data--extract-words-from-crispasr-json file from-string)
+      (subed-word-data--extract-words-from-whisperx-json file from-string))))
+
+(defun subed-word-data--extract-words-from-crispasr-json (file &optional from-string)
+  "Extract the timing from FILE in WhisperX's JSON format.
+Return a list of ((start . ?), (end . ?) (text . ?) (score . ?)).
+If FROM-STRING is non-nil, treat FILE as the data itself."
+  (let* ((json-object-type 'alist)
+         (json-array-type 'list)
+         (data (if from-string
+                   (json-read-from-string file)
+                 (json-read-file file)))
+         (base (seq-mapcat
+								(lambda (segment)
+                  (let ((speaker (alist-get 'speaker segment)))
+                    (when speaker
+                      (setq speaker (replace-regexp-in-string
+                                     "(speaker \\(.+?\\)) "
+                                     "SPEAKER_\\1"
+                                     speaker)))
+									  (seq-map (lambda (info)
+														   (let-alist info
+															   `((start . ,(identity .offsets.from))
+                                   (end . ,(identity .offsets.to))
+																   (text . ,(identity .text))
+                                   (speaker . ,speaker)
+                                   ;; (score . ,(identity .score))
+                                   )))
+													   (alist-get 'words segment))))
+								(alist-get 'transcription data)))
+         last-end
+         current)
+		;; numbers at the end of a sentence sometimes don't end up with times
+		;; so we need to fix them
+    (while current
+			(unless (alist-get 'start (car current)) ; start
+				(set-cdr (assoc 1 'start (car current)) (1+ last-end)))
+			(unless (alist-get 'end (car current)) ; start
+				(set-cdr (assoc 1 'end (car current)) (1- (alist-get 'start (cadr current)))))
+			(setq
+			 last-end (alist-get 'end (car current))
+			 current (cdr current)))
+    base))
+
 (defun subed-word-data--extract-words-from-whisperx-json (file &optional from-string)
   "Extract the timing from FILE in WhisperX's JSON format.
 Return a list of ((start . ?), (end . ?) (text . ?) (score . ?)).
@@ -196,7 +248,7 @@ Supports WhisperX JSON, YouTube VTT, and Youtube SRV2 files."
 Return a list of ((start . ?), (end . ?) (text . ?)).
 If OFFSET-MS is provided, add it to the times."
   (let ((data (pcase (file-name-extension file)
-                ("json" (subed-word-data--extract-words-from-whisperx-json file))
+                ("json" (subed-word-data--extract-words-from-json file))
                 ("srv2" (subed-word-data--extract-words-from-srv2 (xml-parse-file file)))
                 ("vtt" (subed-word-data--extract-words-from-youtube-vtt file))
                 ("TextGrid" (subed-word-data--extract-words-from-textgrid file)))))
@@ -226,7 +278,7 @@ Supports WhisperX JSON, YouTube VTT, Youtube SRV2, and TextGrid files."
 For now, only JSON or SRV2 files are supported."
   (subed-word-data--load (cond
            ((string-match "^{" string)
-            (subed-word-data--extract-words-from-whisperx-json string t))
+            (subed-word-data--extract-words-from-json string t))
            ((string-match "^WEBVTT" string)
             (subed-word-data--extract-words-from-youtube-vtt string t))
            (t
@@ -323,8 +375,8 @@ Return non-nil if they are the same after normalization."
 (defun subed-word-data-split-at-word-timestamp ()
   "Return the starting timestamp if the word is found."
   (cond
-   ((get-text-property (point) 'subed-word-start)
-    (- time subed-subtitle-spacing))
+   ((get-text-property (point) 'subed-word-data-start)
+    (- (get-text-property (point) 'subed-word-data-start) subed-subtitle-spacing))
    (subed-word-data--cache
     (let ((time (assoc-default 'start (subed-word-data--look-up-word))))
       (when time (- time subed-subtitle-spacing))))))
@@ -854,6 +906,90 @@ or placement."
      (seq-partition
       word-data
       num-words))))
+
+(defun subed-word-data-convert (format)
+  "Convert WORD-DATA-FILE to OUTPUT-FILE."
+  (interactive (list (completing-read "To format: " '("VTT" "SRT" "ASS" "TSV" "TXT"))))
+  (let ((data (subed-word-data-parse-file (buffer-file-name)))
+        (output-file
+         (concat
+          (file-name-sans-extension (buffer-file-name))
+          "." (downcase format)))
+        (mode-func (pcase format
+                     ("VTT" (require 'subed-vtt) 'subed-vtt-mode)
+                     ("SRT" (require 'subed-srt) 'subed-srt-mode)
+                     ("ASS" (require 'subed-ass) 'subed-ass-mode)
+                     ("TSV" (require 'subed-tsv) 'subed-tsv-mode)))
+        current
+        split-by-speaker)
+    ;; split by speaker
+    (setq current (cdr data))
+    (setq split-by-speaker (list (list (car data))))
+    (while current
+      (if (string= (alist-get 'speaker (car current))
+                   (alist-get 'speaker (caar split-by-speaker)))
+          (push (pop current) (car split-by-speaker))
+        (push (list (pop current)) split-by-speaker)))
+    (setq split-by-speaker
+          (reverse
+           (mapcar
+            (lambda (list)
+              (reverse list))
+            split-by-speaker)))
+    (with-current-buffer (find-file-noselect output-file)
+      (erase-buffer)
+      (when mode-func (funcall mode-func))
+      (if (derived-mode-p 'subed-mode)
+          (progn
+            (subed-auto-insert)
+            (mapc
+             (lambda (group)
+               (subed-append-subtitle
+                nil
+                (alist-get 'start (car group))
+                (alist-get 'end (car (last group)))
+                (concat
+                 (if (alist-get 'speaker (car group))
+                     (format "[%s]: " (alist-get 'speaker (car group)))
+                   "")
+                 (mapconcat
+                  (lambda (word)
+                    (let-alist word
+                      (let ((face (subed-word-data--candidate-face word)))
+                        (when .text
+                          (propertize .text
+                                      'subed-word-data-start
+                                      .start
+                                      'subed-word-data-end
+                                      .end
+                                      'font-lock-face face)))))
+                  group
+                  " "))))
+             split-by-speaker)
+            (setq-local subed-word-data--cache data)
+            (add-hook 'subed-split-subtitle-timestamp-functions #'subed-word-data-split-at-word-timestamp -5 t))
+        (insert
+         (mapconcat
+          (lambda (group)
+            (concat
+             (if (alist-get 'speaker (car group))
+                 (format "[%s]: " (alist-get 'speaker (car group)))
+               "")
+             (mapconcat
+              (lambda (word)
+                (let-alist word
+                  (let ((face (subed-word-data--candidate-face word)))
+                    (propertize .text
+                                'subed-word-data-start
+                                .start
+                                'subed-word-data-end
+                                .end
+                                'font-lock-face face))))
+              group
+              " ")))
+          split-by-speaker
+          "\n")))
+      (display-buffer (current-buffer)))))
 
 (provide 'subed-word-data)
 ;;; subed-word-data.el ends here
