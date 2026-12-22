@@ -123,7 +123,8 @@ Use the format-specific function for MAJOR-MODE."
                            subed-vtt--regexp-note)))
       nil)
      ((re-search-backward (concat "^" subed-vtt--regexp-timing) nil t) nil)
-     ((re-search-backward (concat subed-vtt--regexp-blank-separator subed-vtt--regexp-note) nil t) nil)
+     ((re-search-backward (concat "\\(" subed-vtt--regexp-blank-separator "\\|\\`\\)" subed-vtt--regexp-note) nil t) nil)
+     ((looking-at (concat "\\(" subed-vtt--regexp-blank-separator "\\|\\`\\)" subed-vtt--regexp-note)) nil)
      (t t))))
 
 (cl-defmethod subed--in-comment-p (&context (major-mode subed-vtt-mode))

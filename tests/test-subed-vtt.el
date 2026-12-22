@@ -378,7 +378,13 @@ Bar.
 
 ")
              (goto-char (point-min))
-             (expect (subed-jump-to-subtitle-id) :to-be nil))))
+             (expect (subed-jump-to-subtitle-id) :to-be nil)))
+          (it "works in a narrowed buffer with a comment."
+            (with-temp-vtt-buffer
+             (insert "WEBVTT\n\nNOTE Comment\n\n00:01:02.000 --> 00:03:04.000\nHello\n")
+             (re-search-backward "NOTE")
+             (narrow-to-region (line-beginning-position) (point-max))
+             (expect (subed-jump-to-subtitle-id) :not :to-be nil))))
         (describe "when there is no comment"
           (it "goes to the ID if specified."
             (with-temp-vtt-buffer
@@ -1459,7 +1465,12 @@ Hello world")
         (with-temp-vtt-buffer
          (expect (subed-subtitle-msecs-start) :to-be nil)
          (expect (subed-subtitle-msecs-stop) :to-be nil)))
-      )
+      (it "works in a narrowed buffer with a comment."
+        (with-temp-vtt-buffer
+         (insert "WEBVTT\n\nNOTE Comment\n\n00:01:02.000 --> 00:03:04.000\nHello\n")
+         (re-search-backward "NOTE")
+         (narrow-to-region (line-beginning-position) (point-max))
+         (expect (subed-subtitle-msecs-start) :to-be (+ (* 1 60 1000) (* 2 1000))))))
     (describe "the subtitle text"
       (describe "when text is empty"
         (it "and at the beginning with a trailing newline."
