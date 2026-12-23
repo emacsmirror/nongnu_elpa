@@ -286,10 +286,14 @@ Optional argument BODY runs with the message suffix."
      (undo-fu--with-advice ((#'message
                              :around
                              (lambda (_ &rest args)
-                               (when message-log-max
+                               ;; Match `message', where nil clears the echo area, returning nil.
+                               (when (car args)
                                  (let ((message-text (apply #'format-message args)))
-                                   (unless (equal message-text (car temp-message-list))
-                                     (push message-text temp-message-list)))))))
+                                   ;; Null is a signal not to log at all.
+                                   (when (and message-log-max
+                                              (null (equal message-text (car temp-message-list))))
+                                     (push message-text temp-message-list))
+                                   message-text)))))
        (unwind-protect
            (progn
              ,@body)
