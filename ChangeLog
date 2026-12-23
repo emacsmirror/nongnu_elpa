@@ -1,5 +1,7 @@
 2026-12-23  Ulrich Müller  <ulm@gentoo.org>
 
+	* Version 1.91 released.
+
 	* ebuild-mode-keywords.el (ebuild-mode-keywords-eclass):
 	Regenerated.
 
