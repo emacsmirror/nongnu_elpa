@@ -246,9 +246,10 @@
      "dosym8"
      ;; ecm
      "ecm_punt_kf_module" "ecm_punt_qt_module" "ecm_punt_bogus_dep"
-     "ecm_punt_po_install" "ecm_pkg_pretend" "ecm_pkg_setup" "ecm_src_prepare"
-     "ecm_src_configure" "ecm_src_compile" "ecm_src_test" "ecm_src_install"
-     "ecm_pkg_preinst" "ecm_pkg_postinst" "ecm_pkg_postrm"
+     "ecm_punt_po_install" "ecm_mergeorder_bug967008" "ecm_pkg_pretend"
+     "ecm_pkg_setup" "ecm_src_prepare" "ecm_src_configure" "ecm_src_compile"
+     "ecm_src_test" "ecm_src_install" "ecm_pkg_preinst" "ecm_pkg_postinst"
+     "ecm_pkg_postrm"
      ;; ecm-common
      "ecm-common_inject_heredoc" "ecm-common-check_deps"
      "ecm-common_pkg_setup" "ecm-common_src_prepare"
@@ -478,9 +479,10 @@
      ;; mercurial
      "mercurial_fetch" "mercurial_src_unpack"
      ;; meson
-     "meson_add_machine_file" "meson_add_native_file" "meson_use"
-     "meson_feature" "setup_meson_src_configure" "meson_src_configure"
-     "meson_src_compile" "meson_src_test" "meson_install" "meson_src_install"
+     "meson_format_array" "meson_add_machine_file" "meson_add_native_file"
+     "meson_use" "meson_feature" "setup_meson_src_configure"
+     "meson_src_configure" "meson_src_compile" "meson_src_test"
+     "meson_install" "meson_src_install"
      ;; meson-multilib
      "meson_native_use_bool" "meson_native_use_feature" "meson_native_enabled"
      "meson_native_true"
@@ -572,6 +574,8 @@
      ;; php-pear-r2
      "php-pear-r2_install_packagexml" "php-pear-r2_src_install"
      "php-pear-r2_pkg_postinst" "php-pear-r2_pkg_postrm"
+     ;; pkagent-autostart
+     "make_pkagent_autostart_entry"
      ;; plocale
      "plocale_for_each_locale" "plocale_for_each_disabled_locale"
      "plocale_find_changes" "plocale_get_locales"
