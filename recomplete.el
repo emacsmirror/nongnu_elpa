@@ -119,9 +119,13 @@ see `advice-add' documentation."
          ((#'message
            :override
            (lambda (&rest args)
-             ;; Only check if non-null because this is a signal not to log at all.
-             (when message-log-max
-               (push (apply #'format-message args) temp-message-list)))))
+             ;; Match `message', where nil clears the echo area, returning nil.
+             (when (car args)
+               (let ((message-text (apply #'format-message args)))
+                 ;; Only check if non-null because this is a signal not to log at all.
+                 (when message-log-max
+                   (push message-text temp-message-list))
+                 message-text)))))
        (unwind-protect
            (progn
              ,@body)
