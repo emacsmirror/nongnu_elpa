@@ -118,39 +118,43 @@ It can be useful to show progress when viewing very large diffs."
 
 (defvar diff-ansi--ansi-color-bg nil)
 
-(defconst diff-ansi--code-block-for-multiprocess-defs
-  ;; NOTE:
-  ;; - `diff-ansi--face-has-bg' is a bit heavy but necessary
-  ;;   to ensure all faces have a black-background.
-  ;; - A single `let' or `progn' is needed for the code to be properly quoted.
-  (quote (progn
-           (defun diff-ansi--face-has-bg (face)
-             (when (and face (listp face))
-               (or (plist-get face :background)
-                   (diff-ansi--face-has-bg (car face))
-                   (diff-ansi--face-has-bg (cdr-safe face)))))
+(defmacro diff-ansi--with-quoted-copy (symbol &rest body)
+  "Evaluate BODY, also defining SYMBOL as a constant holding BODY quoted."
+  (declare (indent 1))
+  `(progn
+     (defconst ,symbol
+       '(progn
+         ,@body))
+     ,@body))
 
-           (defun diff-ansi--ansi-color-apply-text-property-face--local (beg end face)
-             (when face
-               (unless (diff-ansi--face-has-bg face)
-                 (setq face (list face diff-ansi--ansi-color-bg)))
-               (put-text-property beg end 'face face)))
+;; Sub-processes don't load this file, they're passed a copy of these definitions.
+;; NOTE: `diff-ansi--face-has-bg' is a bit heavy but necessary
+;; to ensure all faces have a black-background.
+(diff-ansi--with-quoted-copy diff-ansi--code-block-for-multiprocess-defs
+  (defun diff-ansi--face-has-bg (face)
+    "Return non-nil when FACE has a background."
+    (when (and face (listp face))
+      (or (plist-get face :background)
+          (diff-ansi--face-has-bg (car face))
+          (diff-ansi--face-has-bg (cdr-safe face)))))
 
-           (defun diff-ansi--ansi-color-apply-on-region-with-bg-impl (beg end)
-             (let ((ansi-color-apply-face-function
-                    #'diff-ansi--ansi-color-apply-text-property-face--local))
-               (put-text-property beg end 'face diff-ansi--ansi-color-bg)
-               (ansi-color-apply-on-region beg end))))))
+  (defun diff-ansi--ansi-color-apply-text-property-face--local (beg end face)
+    "Set FACE between BEG and END, using the default background when it has none."
+    (when face
+      (unless (diff-ansi--face-has-bg face)
+        (setq face (list face diff-ansi--ansi-color-bg)))
+      (put-text-property beg end 'face face)))
 
-;; Evaluate locally too.
-(eval diff-ansi--code-block-for-multiprocess-defs)
+  (defun diff-ansi--ansi-color-apply-on-region-with-bg-impl (beg end)
+    "Apply color between BEG and END, using the default background."
+    (let ((ansi-color-apply-face-function #'diff-ansi--ansi-color-apply-text-property-face--local))
+      (put-text-property beg end 'face diff-ansi--ansi-color-bg)
+      (ansi-color-apply-on-region beg end))))
 
 
 ;; ---------------------------------------------------------------------------
 ;; Forward Declarations
 
-;; Needed since the `eval' causes the function to be hidden.
-(declare-function diff-ansi--ansi-color-apply-on-region-with-bg-impl "ansi-color")
 (declare-function magit-wash-sequence "magit-section")
 
 
@@ -615,7 +619,7 @@ Optional keywords in KEYWORDS.
 (defun diff-ansi--ansi-color-apply-on-region-with-bg-str (black-color)
   "Create string that can be passed to a sub-process using BLACK-COLOR."
   (declare (important-return-value t))
-  (format "(progn %s %s %s %s %s)"
+  (format "(progn %s %s %S %s %s)"
           "(require 'ansi-color)"
           (format "(defconst diff-ansi--ansi-color-bg (list :background \"%s\" :extend t))"
                   black-color)
