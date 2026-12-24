@@ -354,22 +354,29 @@ Additional keyword arguments may also be passed in.
                      :command arg-current
                      :sentinel (lambda (_proc _msg) (setq sentinel-called t)))))
 
-              (cond
-               ;; Initially, we can only use the input argument.
-               (is-first
-                (cond
-                 ((null input))
-                 ((bufferp input)
-                  (with-current-buffer input
-                    (process-send-region proc (point-min) (point-max))))
-                 ((stringp input)
-                  (process-send-string proc input))))
-               (t
-                (with-current-buffer buf-src
-                  (process-send-region proc (point-min) (point-max))
-                  (erase-buffer))))
+              ;; NOTE: a command may exit before reading all its input,
+              ;; the exit code (checked below) tells if this was a failure.
+              (condition-case err
+                  (progn
+                    (cond
+                     ;; Initially, we can only use the input argument.
+                     (is-first
+                      (cond
+                       ((null input))
+                       ((bufferp input)
+                        (with-current-buffer input
+                          (process-send-region proc (point-min) (point-max))))
+                       ((stringp input)
+                        (process-send-string proc input))))
+                     (t
+                      (with-current-buffer buf-src
+                        (process-send-region proc (point-min) (point-max))
+                        (erase-buffer))))
 
-              (process-send-eof proc)
+                    (process-send-eof proc))
+                (error
+                 (when (process-live-p proc)
+                   (signal (car err) (cdr err)))))
               (while (null sentinel-called)
                 (accept-process-output))
 
