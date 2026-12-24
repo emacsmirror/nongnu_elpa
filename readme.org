@@ -22,7 +22,7 @@
     Then install the required Chicken eggs:
 
     #+BEGIN_EXAMPLE
-    $ chicken-install -s chicken-doc apropos
+    $ chicken-install -s chicken-doc apropos srfi-18
     #+END_EXAMPLE
 
     Then follow the instructions on the Chicken Wiki to install the documentation
