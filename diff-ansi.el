@@ -541,7 +541,8 @@ Optional keywords in KEYWORDS.
                       :filter filter-job-fn
                       :sentinel sentinel-job-fn)))
 
-                (process-put proc :my-job-id i)))))
+                (process-put proc :my-job-id i)
+                (aset procs i proc)))))
 
       ;; Setup indices to represent jobs that aren't complete.
       (let ((i args-len))
@@ -579,6 +580,8 @@ Optional keywords in KEYWORDS.
         (dotimes (i args-len)
           (let ((proc (aref procs i)))
             (when proc
+              ;; Being stopped isn't a failure to report.
+              (set-process-sentinel proc #'ignore)
               (delete-process proc)))))
 
       (cond
