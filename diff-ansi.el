@@ -53,11 +53,11 @@
 (defcustom diff-ansi-tool 'delta
   "Command to use for generating the diff."
   :type
-  '(choice (symbol :tag "Use `delta' command." delta)
-           (symbol :tag "Use `diff-so-fancy' command." diff-so-fancy)
-           (symbol :tag "Use `ydiff' command." ydiff)
+  '(choice (const :tag "Use `delta' command." delta)
+           (const :tag "Use `diff-so-fancy' command." diff-so-fancy)
+           (const :tag "Use `ydiff' command." ydiff)
 
-           (symbol :tag "Use `diff-ansi-tool-custom' command." custom)))
+           (const :tag "Use `diff-ansi-tool-custom' command." custom)))
 
 ;; Note that this has its values extracted and isn't used directly.
 (defface diff-ansi-default-face (list (list t :foreground "white" :background "black"))
@@ -90,9 +90,9 @@ This must take the diff content as the `standard-input'."
 (defcustom diff-ansi-method 'multiprocess
   "Convert ANSI escape sequences."
   :type
-  '(choice (symbol :tag "Convert immediately." immediate)
-           (symbol :tag "Convert progressively (using a timer)." progressive)
-           (symbol :tag "Convert using multiple sub-processes." multiprocess)))
+  '(choice (const :tag "Convert immediately." immediate)
+           (const :tag "Convert progressively (using a timer)." progressive)
+           (const :tag "Convert using multiple sub-processes." multiprocess)))
 
 (defcustom diff-ansi-chunks-size 16384
   "Number of characters to process at once.
