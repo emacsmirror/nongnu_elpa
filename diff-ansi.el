@@ -997,8 +997,9 @@ Return the buffer used to write data into on success."
         ;; We don't have our own mode (is it even needed?).
         ;; Just set text mode for basic navigation functionality.
         (text-mode)
-        ;; Don't display fill column.
-        (setq-local fill-column nil)))
+        ;; Don't display the fill column (it may be enabled globally).
+        (when (bound-and-true-p display-fill-column-indicator-mode)
+          (display-fill-column-indicator-mode -1))))
 
     (let ((method diff-ansi-method))
 
