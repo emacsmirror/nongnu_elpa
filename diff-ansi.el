@@ -133,12 +133,7 @@ It can be useful to show progress when viewing very large diffs."
            (defun diff-ansi--ansi-color-apply-text-property-face--local (beg end face)
              (when face
                (unless (diff-ansi--face-has-bg face)
-                 (setq face
-                       (cond
-                        ((listp face)
-                         (list face diff-ansi--ansi-color-bg))
-                        (t
-                         (cons face diff-ansi--ansi-color-bg)))))
+                 (setq face (list face diff-ansi--ansi-color-bg)))
                (put-text-property beg end 'face face)))
 
            (defun diff-ansi--ansi-color-apply-on-region-with-bg-impl (beg end)
