@@ -489,6 +489,8 @@ Optional keywords in KEYWORDS.
               (* 2 (num-processors))))))
 
     (let* ((args-len (length args))
+           ;; A vector for fast indexing.
+           (commands (vconcat args))
            (results (make-vector args-len nil))
            (procs (make-vector args-len nil))
            (jobs-pending nil)
@@ -511,7 +513,7 @@ Optional keywords in KEYWORDS.
                 (let ((exit-code (process-exit-status proc)))
                   (unless (zerop exit-code)
                     (setq no-error nil)
-                    (error "Command exited code=%d: %S" exit-code (aref args id))))
+                    (error "Command exited code=%d: %S" exit-code (aref commands id))))
 
                 (delete-process proc)
 
@@ -535,14 +537,11 @@ Optional keywords in KEYWORDS.
                       :name (concat "call-process-parallel" (number-to-string i))
                       ;; Write to the intermediate buffer or the final output.
                       :connection-type 'pipe
-                      :command (aref args i)
+                      :command (aref commands i)
                       :filter filter-job-fn
                       :sentinel sentinel-job-fn)))
 
                 (process-put proc :my-job-id i)))))
-
-      ;; Convert `args' to a vector for fast indexing.
-      (setq args (vconcat args))
 
       ;; Setup indices to represent jobs that aren't complete.
       (let ((i args-len))
