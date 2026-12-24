@@ -193,18 +193,18 @@ COLOR is a 3-element vector of RGB values."
   "Add B scaled by TINT to color A, making it lighter."
   (declare (important-return-value t))
   (vector
-   (+ (aref a 0) (* tint (aref b 0)))
-   (+ (aref a 1) (* tint (aref b 1)))
-   (+ (aref a 2) (* tint (aref b 2)))))
+   (min 65535 (+ (aref a 0) (* tint (aref b 0))))
+   (min 65535 (+ (aref a 1) (* tint (aref b 1))))
+   (min 65535 (+ (aref a 2) (* tint (aref b 2))))))
 
 
 (defun hl-block--color-tint-sub (a b tint)
   "Subtract B scaled by TINT from color A, making it darker."
   (declare (important-return-value t))
   (vector
-   (- (aref a 0) (* tint (aref b 0)))
-   (- (aref a 1) (* tint (aref b 1)))
-   (- (aref a 2) (* tint (aref b 2)))))
+   (max 0 (- (aref a 0) (* tint (aref b 0))))
+   (max 0 (- (aref a 1) (* tint (aref b 1))))
+   (max 0 (- (aref a 2) (* tint (aref b 2))))))
 
 
 (defun hl-block--overlay-create-color-tint (block-list end-fallback)
