@@ -139,22 +139,19 @@ Where RANGES is an unordered list of (min . max) cons cells."
           (sort ranges
                 (lambda (x y)
                   (or (< (car x) (car y)) (and (= (car x) (car y)) (< (cdr x) (cdr y)))))))
-    ;; Step over `ranges', de-duplicating & adjusting elements as needed.
-    (let ((ranges-iter ranges)
-          (ranges-next (cdr ranges)))
-      (while ranges-next
-        (let ((head (car ranges-iter))
-              (next (car ranges-next)))
+    ;; Step over `ranges', merging overlapping elements in-place.
+    (let ((iter ranges))
+      (while (cdr iter)
+        (let ((head (car iter))
+              (next (cadr iter)))
           (cond
            ((< (cdr head) (car next))
-            (setq ranges-iter ranges-next)
-            (setq ranges-next (cdr ranges-next)))
+            (setq iter (cdr iter)))
            (t
             (when (< (cdr head) (cdr next))
               (setcdr head (cdr next)))
-            (setq ranges-next (cdr ranges-next))
-            (setcdr ranges-iter ranges-next)))))
-      ranges))
+            (setcdr iter (cddr iter)))))))
+    ranges)
 
    (t ; No need for complex logic single/empty lists.
     ranges)))
