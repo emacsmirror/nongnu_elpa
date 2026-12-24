@@ -795,10 +795,11 @@ Store the result in TARGET-BUF when non-nil."
         (setq end (point))
 
         (letrec ((timer
-                  (run-at-time 0.0 0.001
-                               (lambda (buf beg range)
-                                 (diff-ansi-progressive-highlight-impl buf beg range timer))
-                               (current-buffer) beg (cons beg end))))
+                  (let ((buf (current-buffer))
+                        (range (cons beg end)))
+                    (run-at-time
+                     0.0 0.001
+                     (lambda () (diff-ansi-progressive-highlight-impl buf beg range timer))))))
           (setq diff-ansi--ansi-color-timer timer))))))
 
 
