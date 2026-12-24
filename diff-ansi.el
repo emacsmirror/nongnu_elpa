@@ -708,10 +708,11 @@ Store the result in TARGET-BUF when non-nil."
 ;; ANSI Conversion (Progressive)
 
 (defun diff-ansi--ansi-color-timer-cancel ()
-  "Cancel the timer."
+  "Cancel the timer (if any)."
   (declare (important-return-value nil))
-  (cancel-timer diff-ansi--ansi-color-timer)
-  (setq diff-ansi--ansi-color-timer nil))
+  (when diff-ansi--ansi-color-timer
+    (cancel-timer diff-ansi--ansi-color-timer)
+    (setq diff-ansi--ansi-color-timer nil)))
 
 (defun diff-ansi-progressive-highlight-impl (buf beg range timer)
   "Callback to update colors for BUF in RANGE for TIMER.
@@ -786,8 +787,7 @@ Store the result in TARGET-BUF when non-nil."
 
     (with-current-buffer (or target-buf (current-buffer))
       ;; Potentially an existing timer will exist.
-      (when diff-ansi--ansi-color-timer
-        (diff-ansi--ansi-color-timer-cancel))
+      (diff-ansi--ansi-color-timer-cancel)
 
       (let ((inhibit-read-only t))
         (setq beg (point))
