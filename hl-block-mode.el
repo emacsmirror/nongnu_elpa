@@ -175,18 +175,24 @@ COLOR is a 3-element vector of RGB values."
   (format "#%02x%02x%02x" (ash (aref color 0) -8) (ash (aref color 1) -8) (ash (aref color 2) -8)))
 
 
+(defun hl-block--color-from-name (name)
+  "Return the color NAME as a 3-element vector of RGB values, nil when it isn't known."
+  (declare (important-return-value t))
+  (pcase (color-values name)
+    (`(,r ,g ,b) (vector r g b))))
+
+
 (defun hl-block--color-background ()
   "Return the background color as a 3-element vector of RGB values."
   (declare (important-return-value t))
-  (apply #'vector
-         (or (color-values (face-attribute 'default :background))
-             ;; The color isn't known in a terminal,
-             ;; use black or white based on the background Emacs detected.
-             (cond
-              ((eq 'light (frame-parameter nil 'background-mode))
-               (list 65535 65535 65535))
-              (t
-               (list 0 0 0))))))
+  (or (hl-block--color-from-name (face-attribute 'default :background))
+      ;; The color isn't known in a terminal,
+      ;; use black or white based on the background Emacs detected.
+      (cond
+       ((eq 'light (frame-parameter nil 'background-mode))
+        (vector 65535 65535 65535))
+       (t
+        (vector 0 0 0)))))
 
 
 (defun hl-block--color-tint-add (a b tint)
@@ -215,7 +221,7 @@ typically the result of calling `point'."
   (declare (important-return-value nil))
   (let* ((block-list-len (length block-list))
          (bg-color (hl-block--color-background))
-         (bg-color-tint (apply #'vector (color-values hl-block-color-tint)))
+         (bg-color-tint (hl-block--color-from-name hl-block-color-tint))
          ;; Check if background is light or dark.
          ;; 98304 = 65535 * 1.5, i.e. 50% of max RGB sum (65535 * 3).
          (do-highlight (> 98304 (+ (aref bg-color 0) (aref bg-color 1) (aref bg-color 2))))
