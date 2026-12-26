@@ -698,11 +698,23 @@ Return a promise of the response plist.  CANCEL-SETTER owns cancellation."
   (generation 0)
   startup-cancel))
 
+(defcustom hermes-dashboard-transport-token-prompt-function #'read-passwd
+  "Function used to read an explicit dashboard session token.
+Called with one prompt string when loopback discovery cannot read the token
+from the dashboard HTML or the local Webapp credential file.  The token is
+kept only in memory for this Emacs process."
+  :type 'function
+  :group 'hermes-dashboard-transport)
+
 (defcustom hermes-dashboard-transport-remote-auth-method 'auto
   "Authentication method for remote dashboard attach.
 `auto' probes /api/status.  An ungated dashboard uses a legacy session token.
 Without explicit credentials, 127.0.0.1 endpoints discover the token
-asynchronously from the dashboard HTML.  Discovery never follows redirects.
+asynchronously from the dashboard HTML, or from the private
+`webapp/session-token' file for a Hermes 1.x Webapp page that withholds the
+token from its HTML.  The credential file is looked up under the `hermes_home'
+reported by `/api/status', then `HERMES_HOME' and the default `~/.hermes'.
+Discovery never follows redirects.
 A gated dashboard prefers stored basic credentials when a basic provider is
 available, then RFC 8252 native PKCE when `/api/status' advertises
 `native_pkce', and otherwise attempts basic login.  `token' forces the legacy
@@ -1857,15 +1869,15 @@ previous `hermes-dashboard-transport-url' after the user switches dashboards."
 BODY, QUERY, HEADERS, SECRETS, and TIMEOUT extend the request; AUTH supplies
 the base URL plus its own headers and secrets."
   (list :url (concat (hermes-dashboard-transport--api-url
-		      (plist-get auth :base-url) path)
-		     (hermes-dashboard-transport--query-string query))
-	:method method
-	:headers (append (plist-get auth :headers)
-			 headers
-			 (and body '(("Content-Type" . "application/json"))))
-	:body body
-	:timeout timeout
-	:secrets (append secrets (plist-get auth :secrets))))
+                      (plist-get auth :base-url) path)
+                     (hermes-dashboard-transport--query-string query))
+        :method method
+        :headers (append (plist-get auth :headers)
+                         headers
+                         (and body '(("Content-Type" . "application/json"))))
+        :body body
+        :timeout timeout
+        :secrets (append secrets (plist-get auth :secrets))))
 
 (defun hermes-dashboard-transport--api-client-auth (client)
   "Return a REST auth plist derived from CLIENT's live session token."
@@ -2036,11 +2048,11 @@ CURRENT-P, when non-nil, must authorize each HTTP dispatch after auth."
        (when (and current-p (not (funcall current-p)))
          (error "Retired browser operation"))
        (let ((request (hermes-dashboard-transport--api-request-plist
-		       auth method path :body body :query query
-		       :headers headers :secrets secrets :timeout timeout)))
+                       auth method path :body body :query query
+                       :headers headers :secrets secrets :timeout timeout)))
          (hermes--promise-catch
           (hermes--promise-map
-	   (hermes-dashboard-transport--http-json-request-async request)
+           (hermes-dashboard-transport--http-json-request-async request)
            (lambda (response)
              (hermes-dashboard-transport--api-response-body method path response)))
           (lambda (reason)
@@ -2052,8 +2064,8 @@ CURRENT-P, when non-nil, must authorize each HTTP dispatch after auth."
                  :secrets secrets :timeout timeout :retry nil
                  :base-url base-url :current-p current-p)
               (hermes--promise-rejected
-	       (hermes-dashboard-transport--redact-secret
-	        reason (plist-get request :secrets)))))))))))
+               (hermes-dashboard-transport--redact-secret
+                reason (plist-get request :secrets)))))))))))
 
 (defun hermes-dashboard-transport--api-client-guard (client current-p)
   "Capture CLIENT's endpoint and generation, extending CURRENT-P."
@@ -2432,9 +2444,129 @@ Reject ambiguous, malformed, oversized, or non-HTML responses without echoes."
         (user-error "Dashboard supplied an invalid session token"))
       token)))
 
+(defun hermes-dashboard-transport--webapp-page-p (response)
+  "Return non-nil when RESPONSE is a token-withheld Hermes Webapp page.
+Hermes 1.x Webapp pages keep `window.__HERMES_SESSION_TOKEN__' out of the
+HTML on purpose and name their surface instead."
+  (let ((case-fold-search nil)
+        (text (plist-get response :body-text))
+        (content-type (cdr (assoc "content-type" (plist-get response :headers)))))
+    (and (eql (plist-get response :status) 200)
+         (stringp content-type)
+         (string-match-p "\\`text/html\\(?:;\\|\\'\\)" content-type)
+         (stringp text) (<= (length text) 1048576)
+         (not (string-match-p "window\\.__HERMES_SESSION_TOKEN__" text))
+         (= (length (split-string text "window\\.__HERMES_AUTH_REQUIRED__")) 2)
+         (string-match-p
+          "window\\.__HERMES_AUTH_REQUIRED__[ \t]*=[ \t]*false[ \t]*;" text)
+         (= (length (split-string text "window\\.__HERMES_UI_SURFACE__")) 2)
+         (string-match-p
+          "window\\.__HERMES_UI_SURFACE__[ \t]*=[ \t]*\"webapp\"[ \t]*;" text))))
+
+(defun hermes-dashboard-transport--private-file-p (path)
+  "Return non-nil when PATH is a regular file readable only by its owner.
+The superuser may read another user's private Hermes credential."
+  (and (file-regular-p path)
+       (not (file-symlink-p path))
+       (or (eq system-type 'windows-nt)
+           (let ((attributes (file-attributes path))
+                 (modes (file-modes path)))
+             (and attributes modes
+                  (eql 0 (user-uid))
+                  (zerop (logand modes #o077))))
+           (let ((attributes (file-attributes path))
+                 (modes (file-modes path)))
+             (and attributes modes
+                  (eql (nth 2 attributes) (user-uid))
+                  (zerop (logand modes #o077)))))))
+
+(defun hermes-dashboard-transport--webapp-token-file (path)
+  "Return the token in Hermes Webapp credential file PATH, or nil.
+Missing, unsafe, unreadable, or malformed files yield nil."
+  (when (and (stringp path)
+             (hermes-dashboard-transport--private-file-p path))
+    (condition-case nil
+        (let ((token (with-temp-buffer
+                       (insert-file-contents path)
+                       (string-trim (buffer-string)))))
+          (and (string-match-p "\\`[A-Za-z0-9_-]\\{43\\}\\'" token)
+               token))
+      (error nil))))
+
+(defun hermes-dashboard-transport--hermes-home-directories ()
+  "Return candidate Hermes home directories for local credential lookup."
+  (delete-dups
+   (delq nil
+         (list
+          (let ((home (getenv "HERMES_HOME")))
+            (and (stringp home)
+                 (not (string-empty-p (string-trim home)))
+                 (expand-file-name (string-trim home))))
+          (expand-file-name "~/.hermes")
+          (let ((local (getenv "LOCALAPPDATA")))
+            (and (eq system-type 'windows-nt)
+                 (stringp local) (not (string-empty-p local))
+                 (expand-file-name "hermes" local)))))))
+
+(defun hermes-dashboard-transport--webapp-session-token ()
+  "Return the local Hermes Webapp session token from its credential file, or nil.
+The gateway stores the browser credential in `webapp/session-token' under
+its Hermes home (`HERMES_HOME' or the default `~/.hermes')."
+  (catch 'token
+    (dolist (home (hermes-dashboard-transport--hermes-home-directories))
+      (when-let* ((token (hermes-dashboard-transport--webapp-token-file
+                          (expand-file-name "webapp/session-token" home))))
+        (throw 'token token)))
+    nil))
+
+(defvar hermes-dashboard-transport--prompted-token-memory
+  (make-hash-table :test #'equal)
+  "Process-local prompted session tokens keyed by normalized base URL.")
+
+(defun hermes-dashboard-transport--prompted-session-token (base-url)
+  "Return a cached or explicitly prompted session token for BASE-URL, or nil.
+Prompt only in interactive sessions; the token is kept in process memory,
+never written to disk or auth-source."
+  (let ((key (or (hermes-dashboard-transport--normalize-base-url base-url)
+                 base-url)))
+    (or (gethash key hermes-dashboard-transport--prompted-token-memory)
+        (when (and (not noninteractive)
+                   (functionp hermes-dashboard-transport-token-prompt-function))
+          (let ((input
+                 (condition-case nil
+                     (funcall hermes-dashboard-transport-token-prompt-function
+                              (format "Hermes dashboard session token for %s: "
+                                      base-url))
+                   ((error quit) nil))))
+            (when (stringp input)
+              (let ((token (string-trim input)))
+                (cond
+                 ((string-empty-p token) nil)
+                 ((not (string-match-p "\\`[A-Za-z0-9_-]\\{1,512\\}\\'" token))
+                  (user-error "Dashboard supplied an invalid session token"))
+                 (t
+                  (puthash key token
+                           hermes-dashboard-transport--prompted-token-memory)
+                  token)))))))))
+
+(defun hermes-dashboard-transport--webapp-token (status)
+  "Return the Webapp session token for STATUS or locally configured homes.
+Prefer the `hermes_home' reported by STATUS, then `HERMES_HOME' and the
+default `~/.hermes'."
+  (let ((reported (and (listp status)
+                       (hermes-transport--field status 'hermes_home))))
+    (or (and (stringp reported)
+             (not (string-empty-p (string-trim reported)))
+             (hermes-dashboard-transport--webapp-token-file
+              (expand-file-name "webapp/session-token"
+                                (expand-file-name (string-trim reported)))))
+        (hermes-dashboard-transport--webapp-session-token))))
+
 (defun hermes-dashboard-transport--discover-token-async
     (base-url cancel-setter owner-current-p)
-  "Discover BASE-URL's token under CANCEL-SETTER and OWNER-CURRENT-P."
+  "Discover BASE-URL's token under CANCEL-SETTER and OWNER-CURRENT-P.
+Fall back to the local Hermes Webapp credential file when a Hermes 1.x
+Webapp page deliberately withholds the token from its HTML."
   (let ((url (hermes-dashboard-transport--discovery-url base-url)))
     (unless (hermes-dashboard-transport--native-owner-current-p owner-current-p)
       (user-error "Dashboard authentication was superseded"))
@@ -2446,8 +2578,34 @@ Reject ambiguous, malformed, oversized, or non-HTML responses without echoes."
      (lambda (response)
        (unless (hermes-dashboard-transport--native-owner-current-p owner-current-p)
          (user-error "Dashboard authentication was superseded"))
-       (list :token (hermes-dashboard-transport--bootstrap-token response)
-             :kind 'discovered-token)))))
+       (condition-case err
+           (list :token (hermes-dashboard-transport--bootstrap-token response)
+                 :kind 'discovered-token)
+         (user-error
+          (if (not (hermes-dashboard-transport--webapp-page-p response))
+              (signal (car err) (cdr err))
+            (hermes--promise-catch
+             (hermes--promise-map
+              (hermes-dashboard-transport--remote-status-async
+               base-url cancel-setter)
+              (lambda (status)
+                (unless (hermes-dashboard-transport--native-owner-current-p
+                         owner-current-p)
+                  (user-error "Dashboard authentication was superseded"))
+                (if-let* ((token (or (hermes-dashboard-transport--webapp-token status)
+                                     (hermes-dashboard-transport--prompted-session-token
+                                      base-url))))
+                    (list :token token :kind 'discovered-token)
+                  (user-error "Dashboard did not supply an ungated session token"))))
+             (lambda (_reason)
+               (unless (hermes-dashboard-transport--native-owner-current-p
+                        owner-current-p)
+                 (user-error "Dashboard authentication was superseded"))
+               (if-let* ((token (or (hermes-dashboard-transport--webapp-session-token)
+                                    (hermes-dashboard-transport--prompted-session-token
+                                     base-url))))
+                   (list :token token :kind 'discovered-token)
+                 (signal (car err) (cdr err))))))))))))
 
 (defun hermes-dashboard-transport--token-async
     (base-url token cancel-setter owner-current-p)

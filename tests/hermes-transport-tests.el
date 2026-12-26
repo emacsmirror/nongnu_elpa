@@ -49,6 +49,203 @@
                  (should-not (string-match-p "fixture-auto-token" (format "%S" events))))
              (when client (hermes-dashboard-transport-stop client)))))))))
 
+(ert-deftest hermes-transport-discovery-webapp-token-file ()
+  "Attach to a Hermes 1.x Webapp using its private session-token file."
+  (let* ((home (make-temp-file "hermes-webapp-home-" t))
+         (token (concat "webapp" (make-string 37 ?t)))
+         (token-file (expand-file-name "webapp/session-token" home))
+         (process-environment (list (concat "HERMES_HOME=" home)))
+         (url-proxy-services nil)
+         (hermes-dashboard-transport-ready-timeout nil)
+         opened events client)
+    (unwind-protect
+        (progn
+          (make-directory (file-name-directory token-file) t)
+          (with-temp-file token-file (insert token "\n"))
+          (set-file-modes token-file #o600)
+          (hermes-test--with-http-server
+           (lambda (peer request)
+             (if (string-prefix-p "GET /api/status " request)
+                 (hermes-test--http-reply peer 200 "{\"auth_required\":false}")
+               (hermes-test--bootstrap-reply
+                peer token 200 nil
+                (concat "<script>window.__HERMES_AUTH_REQUIRED__=false;"
+                        "window.__HERMES_UI_SURFACE__=\"webapp\";</script>"))))
+           (lambda (base)
+             (cl-letf (((symbol-function 'auth-source-search)
+                        (lambda (&rest _) nil)))
+               (let ((hermes-dashboard-transport-websocket-open-function
+                      (lambda (url _client) (setq opened url) 'fixture-socket)))
+                 (unwind-protect
+                     (progn
+                       (setq client (hermes-dashboard-transport-start
+                                     :start-mode 'remote :remote-url base
+                                     :remote-auth-method 'auto
+                                     :callback (lambda (event) (push event events))))
+                       (hermes-test--http-wait
+                        (lambda () (or opened
+                                       (eq (hermes--promise-state
+                                            (hermes-dashboard-transport-client-ready-promise client))
+                                           'rejected))))
+                       (ert-info ((format "Readiness: %S"
+                                          (hermes--promise-value
+                                           (hermes-dashboard-transport-client-ready-promise client))))
+                         (should (equal opened (concat "ws" (substring base 4)
+                                                       "/api/ws?token=" token)))
+                         (should (eq (hermes-dashboard-transport-client-credential-kind client)
+                                     'discovered-token))
+                         (should-not (hermes-dashboard-transport-client-credential-reusable-p client)))
+                       (should-not (string-match-p (regexp-quote token) (format "%S" events))))
+                   (when client (hermes-dashboard-transport-stop client))))))))
+      (delete-directory home t))))
+
+(ert-deftest hermes-transport-discovery-webapp-status-hermes-home ()
+  "Discover the Webapp credential from the home reported by /api/status."
+  (let* ((home (make-temp-file "hermes-webapp-home-" t))
+         (token (concat "status" (make-string 37 ?h)))
+         (token-file (expand-file-name "webapp/session-token" home))
+         (process-environment nil)
+         (url-proxy-services nil)
+         (hermes-dashboard-transport-ready-timeout nil)
+         opened client)
+    (unwind-protect
+        (progn
+          (make-directory (file-name-directory token-file) t)
+          (with-temp-file token-file (insert token "\n"))
+          (set-file-modes token-file #o600)
+          (hermes-test--with-http-server
+           (lambda (peer request)
+             (if (string-prefix-p "GET /api/status " request)
+                 (hermes-test--http-reply
+                  peer 200 (json-encode `((auth_required . :json-false)
+                                          (hermes_home . ,home))))
+               (hermes-test--bootstrap-reply
+                peer token 200 nil
+                (concat "<script>window.__HERMES_AUTH_REQUIRED__=false;"
+                        "window.__HERMES_UI_SURFACE__=\"webapp\";</script>"))))
+           (lambda (base)
+             (cl-letf (((symbol-function 'auth-source-search)
+                        (lambda (&rest _) nil)))
+               (let ((hermes-dashboard-transport-websocket-open-function
+                      (lambda (url _client) (setq opened url) 'fixture-socket)))
+                 (unwind-protect
+                     (progn
+                       (setq client (hermes-dashboard-transport-start
+                                     :start-mode 'remote :remote-url base
+                                     :remote-auth-method 'auto))
+                       (hermes-test--http-wait
+                        (lambda () (or opened
+                                       (eq (hermes--promise-state
+                                            (hermes-dashboard-transport-client-ready-promise client))
+                                           'rejected))))
+                       (ert-info ((format "Readiness: %S"
+                                          (hermes--promise-value
+                                           (hermes-dashboard-transport-client-ready-promise client))))
+                         (should (equal opened (concat "ws" (substring base 4)
+                                                       "/api/ws?token=" token)))))
+                   (when client (hermes-dashboard-transport-stop client))))))))
+      (delete-directory home t))))
+
+(ert-deftest hermes-transport-discovery-webapp-token-file-unsafe ()
+  "Refuse Webapp credential files that are exposed, malformed, or not for a Webapp."
+  (dolist (case '(world-readable malformed non-webapp))
+    (let* ((home (make-temp-file "hermes-webapp-home-" t))
+           (token (concat "webapp" (make-string 37 ?t)))
+           (token-file (expand-file-name "webapp/session-token" home))
+           (process-environment (list (concat "HERMES_HOME=" home)))
+           (url-proxy-services nil)
+           promise)
+      (unwind-protect
+          (progn
+            (make-directory (file-name-directory token-file) t)
+            (with-temp-file token-file
+              (insert (if (eq case 'malformed) "short-token" token) "\n"))
+            (set-file-modes token-file (if (eq case 'world-readable) #o644 #o600))
+            (hermes-test--with-http-server
+             (lambda (peer _request)
+               (hermes-test--bootstrap-reply
+                peer token 200 nil
+                (concat "<script>window.__HERMES_AUTH_REQUIRED__=false;"
+                        "window.__HERMES_UI_SURFACE__=\""
+                        (if (eq case 'non-webapp) "dashboard" "webapp")
+                        "\";</script>")))
+             (lambda (base)
+               (cl-letf (((symbol-function 'auth-source-search)
+                          (lambda (&rest _) nil)))
+                 (setq promise
+                       (hermes-dashboard-transport--remote-token-auth-async
+                        nil nil base))
+                 (hermes-test--http-wait
+                  (lambda () (not (eq (hermes--promise-state promise) 'pending))))
+                 (should (eq (hermes--promise-state promise) 'rejected))
+                 (should-not (string-match-p
+                              (regexp-quote token)
+                              (format "%S" (hermes--promise-value promise))))))))
+        (delete-directory home t)))))
+
+(ert-deftest hermes-transport-discovery-webapp-token-file-root-owner ()
+  "The superuser may read a private Webapp token owned by another user."
+  (let* ((home (make-temp-file "hermes-webapp-home-" t))
+         (token (concat "webapp" (make-string 37 ?r)))
+         (token-file (expand-file-name "webapp/session-token" home))
+         (real-file-attributes (symbol-function 'file-attributes)))
+    (unwind-protect
+        (progn
+          (make-directory (file-name-directory token-file) t)
+          (with-temp-file token-file (insert token "\n"))
+          (set-file-modes token-file #o600)
+          (cl-letf (((symbol-function 'user-uid) (lambda () 0))
+                    ((symbol-function 'file-attributes)
+                     (lambda (name &optional id-format)
+                       (let ((attributes
+                              (funcall real-file-attributes name id-format)))
+                         (when attributes
+                           (setcar (nthcdr 2 attributes) 10000))
+                         attributes))))
+            (should (equal (hermes-dashboard-transport--webapp-token-file
+                            token-file)
+                           token))))
+      (delete-directory home t))))
+
+(ert-deftest hermes-transport-discovery-webapp-prompts-token-in-memory ()
+  "Prompt for a missing Webapp token once and reuse it from process memory."
+  (let* ((home (make-temp-file "hermes-webapp-home-" t))
+         (token (concat "prompt" (make-string 37 ?p)))
+         (prompts 0)
+         (process-environment (list (concat "HOME=" home)))
+         (url-proxy-services nil)
+         (noninteractive nil))
+    (unwind-protect
+        (hermes-test--with-http-server
+         (lambda (peer request)
+           (if (string-prefix-p "GET /api/status " request)
+               (hermes-test--http-reply peer 200 "{\"auth_required\":false}")
+             (hermes-test--bootstrap-reply
+              peer token 200 nil
+              (concat "<script>window.__HERMES_AUTH_REQUIRED__=false;"
+                      "window.__HERMES_UI_SURFACE__=\"webapp\";</script>"))))
+         (lambda (base)
+           (let ((hermes-dashboard-transport-token-prompt-function
+                  (lambda (prompt)
+                    (should (string-match-p "Hermes dashboard session token" prompt))
+                    (cl-incf prompts)
+                    token)))
+             (cl-letf (((symbol-function 'auth-source-search)
+                        (lambda (&rest _) nil)))
+               (dolist (call '(1 2))
+                 (let ((promise (hermes-dashboard-transport--remote-token-auth-async
+                                 nil nil base)))
+                   (hermes-test--http-wait
+                    (lambda ()
+                      (not (eq (hermes--promise-state promise) 'pending))))
+                   (ert-info ((format "Call %s: %S" call
+                                      (hermes--promise-value promise)))
+                     (should (eq (hermes--promise-state promise) 'resolved))
+                     (should (equal (plist-get (hermes--promise-value promise) :token)
+                                    token)))))
+               (should (= prompts 1))))))
+      (delete-directory home t))))
+
 (defun hermes-test--discovery-cache-lifetime (inside-call)
   "Check bootstrap disk isolation when delivery is INSIDE-CALL or deferred."
   (require 'url-cache)
@@ -787,8 +984,8 @@
       (should (equal (plist-get event :content)
                      "Self-improvement review: profile updated")))))
 
-(ert-deftest hermes-dashboard-rpc-session-requests-identify-emacs-source ()
-  "Session create and resume requests identify the Emacs client surface."
+(ert-deftest hermes-dashboard-rpc-session-requests-identify-client-surface ()
+  "Session create and resume requests identify the terminal client surface."
   (let (requests)
     (cl-letf (((symbol-function 'hermes-dashboard-transport-request)
                (lambda (_client method params &rest _)
@@ -797,9 +994,9 @@
       (hermes-dashboard-transport-session-resume 'client "stored"))
     (should
      (equal (nreverse requests)
-            '(("session.create" (source . "emacs"))
+            '(("session.create" (source . "tui"))
               ("session.resume" (session_id . "stored")
-               (source . "emacs")))))))
+               (source . "tui")))))))
 
 (ert-deftest hermes-dashboard-rpc-clarify-question-sends-question-id ()
   "A batched clarification answer identifies its question as a JSON array."
@@ -847,7 +1044,7 @@
      (equal request
             '("session.create" (model . "grok-4.6")
               (provider . "xai-oauth") (reasoning_effort . "high")
-              (fast . t) (source . "emacs"))))))
+              (fast . t) (source . "tui"))))))
 
 (ert-deftest hermes-dashboard-rpc-session-cwd-set-sends-session-and-directory ()
   "Changing a session directory sends its live session id and cwd."
@@ -878,7 +1075,7 @@
         (should (equal (hermes-transport--get request 'method) "session.create"))
         (should (equal (hermes-transport--get params 'cwd) "/selected"))
         (should (equal (hermes-transport--get params 'profile) "default"))
-        (should (equal (hermes-transport--get params 'source) "emacs"))
+        (should (equal (hermes-transport--get params 'source) "tui"))
         (should-not (hermes-transport--field-present-p params 'cwd_explicit))))))
 
 (ert-deftest hermes-dashboard-rpc-session-compress-sends-session-and-focus ()
@@ -988,9 +1185,9 @@
                   'fake-process)))
     (should (equal (nreverse events)
                    '((:type status
-			    :event "run.started"
-			    :status "running"
-			    :content "Starting Hermes"))))))
+                            :event "run.started"
+                            :status "running"
+                            :content "Starting Hermes"))))))
 
 (ert-deftest hermes-transport-send-cleans-buffer-when-process-start-fails ()
   "A failed CLI process start does not leave its hidden output buffer alive."

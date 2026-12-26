@@ -88,18 +88,21 @@ nil values are dropped.  RESOLVE and REJECT keys are always added."
   "Send a `session.create' request for CLIENT.
 COLS, MESSAGES, TITLE, PROFILE, CWD, MODEL, PROVIDER, REASONING-EFFORT,
 FAST, HIDDEN, CLOSE-ON-DISCONNECT, and FOLLOW-PROFILE-CONFIG become request
-parameters.  The request identifies its source as `emacs'.  RESOLVE and REJECT
-receive the asynchronous result or error.  CWD-EXPLICIT is retained for caller
-compatibility but is not a released backend request parameter."
-  (ignore cwd-explicit)
+parameters when the protocol accepts them.  The request identifies its source
+as `tui', the terminal-client surface Hermes 1.x accepts (COLS and MESSAGES
+are kept for caller compatibility but not sent: Hermes 1.x refuses them).
+RESOLVE and REJECT receive the asynchronous result or error.  CWD-EXPLICIT is
+retained for caller compatibility but is not a released backend request
+parameter."
+  (ignore cwd-explicit cols messages)
   (hermes-dashboard-transport-request
    client "session.create"
    (hermes-dashboard-transport--alist-without-nil
-    `((cols . ,cols) (messages . ,messages) (title . ,title)
+    `((title . ,title)
       (profile . ,profile) (cwd . ,cwd) (model . ,model) (provider . ,provider)
       (reasoning_effort . ,reasoning-effort) (fast . ,fast) (hidden . ,hidden)
       (close_on_disconnect . ,close-on-disconnect)
-      (follow_profile_config . ,follow-profile-config) (source . "emacs")))
+      (follow_profile_config . ,follow-profile-config) (source . "tui")))
    resolve reject))
 
 (hermes-dashboard-transport-define-rpc
@@ -144,9 +147,9 @@ RESOLVE and REJECT receive the asynchronous result or error."
     hermes-dashboard-transport-session-resume "session.resume"
   "Send a `session.resume' request for SESSION-ID on CLIENT.
 COLS and PROFILE are optional.  The request identifies its current client
-surface as `emacs'; RESOLVE and REJECT receive the result or error."
+surface as `tui'; RESOLVE and REJECT receive the result or error."
   :args (session-id) :keys (cols profile)
-  :params ((source . "emacs")))
+  :params ((source . "tui")))
 
 (hermes-dashboard-transport-define-rpc
     hermes-dashboard-transport-session-cwd-set "session.cwd.set"
@@ -352,19 +355,37 @@ or error."
 RESOLVE and REJECT receive the result or error.  Upload local bytes first."
   :args (path) :session t)
 
-(hermes-dashboard-transport-define-rpc
-    hermes-dashboard-transport-prompt-submit "prompt.submit"
+(defun hermes-dashboard-transport--submission-id ()
+  "Return a fresh `submission_id' for a prompt admission."
+  (secure-hash 'sha256
+               (format "%s-%s-%s-%s" (float-time) (random) (emacs-pid)
+                       (hermes-dashboard-transport--generate-token))))
+
+(cl-defun hermes-dashboard-transport-prompt-submit
+    (client text &key queued truncate-before-row-id confirm-truncate
+            confirm-deep-truncate confirm-empty-truncate submission-id
+            session-id resolve reject)
   "Send TEXT through `prompt.submit' on CLIENT.
 SESSION-ID selects the live dashboard session.  RESOLVE and REJECT receive the
-result or error.  QUEUED forces non-interrupting admission when busy.
-TRUNCATE-BEFORE-ROW-ID rewinds the session to just before that durable user
-row before TEXT runs; the backend refuses it without CONFIRM-TRUNCATE.
-CONFIRM-DEEP-TRUNCATE allows removing more than one user turn and
-CONFIRM-EMPTY-TRUNCATE allows replacing the whole transcript."
-  :args (text)
-  :keys (queued truncate-before-row-id confirm-truncate
-                confirm-deep-truncate confirm-empty-truncate)
-  :session t)
+result or error.  SUBMISSION-ID identifies this admission (a fresh one is
+minted when omitted; Hermes 1.x requires it).  QUEUED forces non-interrupting
+admission when busy.  TRUNCATE-BEFORE-ROW-ID rewinds the session to just before
+that durable user row before TEXT runs; the backend refuses it without
+CONFIRM-TRUNCATE.  CONFIRM-DEEP-TRUNCATE allows removing more than one user
+turn and CONFIRM-EMPTY-TRUNCATE allows replacing the whole transcript."
+  (hermes-dashboard-transport-request
+   client "prompt.submit"
+   (hermes-dashboard-transport--alist-without-nil
+    `((session_id . ,(hermes-dashboard-transport--session-param client session-id))
+      (text . ,text)
+      (submission_id . ,(or submission-id
+                             (hermes-dashboard-transport--submission-id)))
+      (queued . ,queued)
+      (truncate_before_row_id . ,truncate-before-row-id)
+      (confirm_truncate . ,confirm-truncate)
+      (confirm_deep_truncate . ,confirm-deep-truncate)
+      (confirm_empty_truncate . ,confirm-empty-truncate)))
+   resolve reject))
 
 (hermes-dashboard-transport-define-rpc
     hermes-dashboard-transport-prompt-background "prompt.background"

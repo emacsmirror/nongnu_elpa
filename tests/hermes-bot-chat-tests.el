@@ -109,7 +109,7 @@
         (should (= count 1))
         (should (equal (hermes-transport--get (car hermes-bot-test--wire) 'params)
                        `((profile . ,profile) (hidden . t) (follow_profile_config . t)
-                         (source . "emacs"))))
+                         (source . "tui"))))
         (hermes-bot-test--reply
          "session.create" `((session_id . "created") (stored_session_id . "root")
                             (info . ((profile_name . ,profile)))))

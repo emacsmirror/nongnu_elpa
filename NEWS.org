@@ -1,5 +1,17 @@
 #+title: emacs-hermes Changelog
 
+* Version 0.9.7
+
+  - bugfix: Attach to a Hermes 1.x Webapp when its HTML withholds the session
+    token: Emacs reads the private =webapp/session-token= file under the
+    =hermes_home= reported by =/api/status=, then =HERMES_HOME= and the
+    default =~/.hermes= (the superuser may read another user's private token);
+    when no readable file is found, an interactive session prompts for the
+    token and keeps it in memory
+  - bugfix: Hermes 1.x sessions use the accepted =tui= source, omit refused
+    =session.create= fields (=cols=, =messages=), and send a fresh
+    =submission_id= with each =prompt.submit=
+
 * Version 0.9.6 (2026-12-03)
 
   - The dashboard binds =s= to =hermes-list-sessions=; =S= is now unbound

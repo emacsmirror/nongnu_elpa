@@ -1251,12 +1251,16 @@ argument lists, `session.history' resolvers and y-or-n-p prompts."
        :confirm-truncate t :confirm-deep-truncate t)
       (hermes-dashboard-transport-prompt-submit 'client "plain" :session-id "sid"))
     (should (equal (sort (mapcar #'car (cadr params)) #'string<)
-                   '(confirm_deep_truncate confirm_truncate session_id text
-                     truncate_before_row_id)))
+                   '(confirm_deep_truncate confirm_truncate session_id
+                     submission_id text truncate_before_row_id)))
     (should (eql (alist-get 'truncate_before_row_id (cadr params)) 13))
     (should (eq (alist-get 'confirm_truncate (cadr params)) t))
     (should (equal (sort (mapcar #'car (car params)) #'string<)
-                   '(session_id text)))))
+                   '(session_id submission_id text)))
+    (should (and (stringp (alist-get 'submission_id (car params)))
+                 (> (length (alist-get 'submission_id (car params))) 0)))
+    (should-not (equal (alist-get 'submission_id (car params))
+                       (alist-get 'submission_id (cadr params))))))
 
 (ert-deftest hermes-chat-rewind-keeps-history-and-live-row-ids ()
   "History and accepted live user turns keep their durable identity."
