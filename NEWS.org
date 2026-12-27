@@ -15,7 +15,7 @@
     =unknown method=: the rename goes through the REST session PATCH route and
     the title read through =session.info=
 
-* Version 0.9.8 (2026-12-26)
+* Version 0.9.7 (2026-12-26)
 
   - bugfix: Attach to a Hermes 1.x Webapp when its HTML withholds the session
     token: Emacs reads the private =webapp/session-token= file under the
