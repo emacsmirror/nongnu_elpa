@@ -2212,9 +2212,54 @@ visible while reading."
        (message "Hermes: %s" notice)
        (hermes-chat--read-raw-profile notice)))))
 
-(defun hermes-chat--history-entry (message)
+(defun hermes-chat--history-tool-arguments (value)
+  "Return history tool call arguments VALUE as an alist, or nil.
+The gateway stores them as a JSON object string on the call."
+  (cond
+   ((hermes-transport--object-p value) value)
+   ((stringp value) (ignore-errors (hermes-transport-json-parse value)))))
+
+(defun hermes-chat--history-tool-calls (messages)
+  "Return a hash table mapping call ids in MESSAGES to (NAME . ARGS).
+Stored assistant rows keep each call's function name and arguments; the
+tool rows answering them may carry only `tool_name' and the call id."
+  (let ((calls (make-hash-table :test #'equal)))
+    (dolist (message messages calls)
+      (dolist (call (append (hermes-transport--get message 'tool_calls) nil))
+        (let* ((function (hermes-transport--get call 'function))
+               (name (hermes-transport--scalar-string
+                      (hermes-transport--get function 'name)))
+               (id (hermes-transport--scalar-string
+                    (or (hermes-transport--get call 'id)
+                        (hermes-transport--get call 'call_id)))))
+          (when (and id name)
+            (puthash id (cons name
+                              (hermes-chat--history-tool-arguments
+                               (hermes-transport--get function 'arguments)))
+                     calls)))))))
+
+(defun hermes-chat--history-tool-row (message tool-calls)
+  "Return (NAME . DETAIL) for tool history MESSAGE using TOOL-CALLS index."
+  (let* ((call (hermes-transport--scalar-string
+                (hermes-transport--get message 'tool_call_id)))
+         (record (and call tool-calls (gethash call tool-calls)))
+         (name (or (hermes-transport--scalar-string
+                    (hermes-transport--get message 'name))
+                   (car record)
+                   (hermes-transport--scalar-string
+                    (hermes-transport--get message 'tool_name))
+                   "tool"))
+         (detail (or (hermes-transport--scalar-string
+                      (hermes-transport--get message 'context))
+                     (and record
+                          (hermes-chat--tool-args-detail
+                           (list :args (cdr record)) name)))))
+    (cons name detail)))
+
+(defun hermes-chat--history-entry (message &optional tool-calls)
   "Return a chat entry for a resumed history MESSAGE, or nil to skip it.
-Use the backend's display projection; hidden rows return nil."
+Use the backend's display projection; hidden rows return nil.  TOOL-CALLS
+maps tool call ids to their stored name and arguments."
   (when-let* ((projection (hermes-transport-history-projection message)))
     (let ((role (hermes-transport--scalar-string
                  (hermes-transport--get message 'role)))
@@ -2232,35 +2277,39 @@ Use the backend's display projection; hidden rows return nil."
                   entry))))
         ("assistant" (and text (hermes-chat--make-entry 'assistant text 'done)))
         ("tool"
-         (let ((entry (hermes-chat--make-entry
-                       'tool
-                       (hermes-chat--tool-head
-                        (or (hermes-transport--scalar-string
-                             (hermes-transport--get message 'name))
-                            "tool")
-                        (hermes-transport--scalar-string
-                         (hermes-transport--get message 'context)))
-                       'done)))
+         (let* ((head (hermes-chat--history-tool-row message tool-calls))
+                (entry (hermes-chat--make-entry
+                        'tool
+                        (hermes-chat--tool-head (car head) (cdr head))
+                        'done)))
            (if-let* ((call (hermes-transport--non-empty-string
                             (hermes-transport--get message 'tool_call_id))))
                (plist-put entry :tool-call-id call)
              entry)))))))
 
-(defun hermes-chat--history-entries (message)
+(defun hermes-chat--history-entries (message &optional tool-calls)
   "Return the chat entries for a resumed history MESSAGE, in order.
-An assistant row's reasoning precedes its reply as a collapsed entry."
+An assistant row's reasoning precedes its reply as a collapsed entry.
+TOOL-CALLS maps tool call ids to their stored name and arguments."
   (let ((reasoning (and (equal (hermes-transport--get message 'role) "assistant")
                         (hermes-transport--non-blank-string
                          (plist-get (hermes-transport-history-projection message)
                                     :reasoning)))))
     (delq nil (list (and reasoning
                          (hermes-chat--make-entry 'commentary reasoning 'done))
-                    (hermes-chat--history-entry message)))))
+                    (hermes-chat--history-entry message tool-calls)))))
+
+(defun hermes-chat--history-messages-entries (messages)
+  "Return the chat entries for resumed history MESSAGES, in order."
+  (let ((tool-calls (hermes-chat--history-tool-calls messages)))
+    (mapcan (lambda (message)
+              (hermes-chat--history-entries message tool-calls))
+            messages)))
 
 (defun hermes-chat--render-history (messages)
   "Insert prior MESSAGES (from `session.resume') into the transcript."
   (hermes-chat--render-history-entries
-   (mapcan #'hermes-chat--history-entries messages)))
+   (hermes-chat--history-messages-entries messages)))
 
 (defun hermes-chat--newest-turn ()
   "Return (USER-NODE . REPLY-NODES) for the transcript's newest turn.
@@ -2717,7 +2766,7 @@ snapshot, stay, so the notice that caused the repaint remains visible.
 History's user rows bound the rebuilt turns, so repainting the same
 history again changes nothing."
   (let* ((wanted (hermes-chat--split-turns
-                  (mapcan #'hermes-chat--history-entries messages) #'identity))
+                  (hermes-chat--history-messages-entries messages) #'identity))
          (local (hermes-chat--split-turns (hermes-chat--ewoc-nodes) #'ewoc-data))
          (by-row (make-hash-table :test #'eql))
          (by-call (make-hash-table :test #'equal))

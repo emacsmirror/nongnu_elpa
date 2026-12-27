@@ -187,6 +187,26 @@
                     '(user commentary assistant commentary assistant)))
      (should-not (string-match-p "Visible reasoning" (buffer-string))))))
 
+(ert-deftest hermes-chat-resume-history-labels-stored-tool-rows ()
+  "Stored tool rows take their name and detail from the call they answer."
+  (hermes-test-with-chat-buffer
+   (hermes-chat--render-history
+    '(((role . "assistant") (content . "")
+       (tool_calls . (((id . "call-1")
+                       (function
+                        . ((name . "terminal")
+                           (arguments
+                            . "{\"command\": \"make check\"}")))))))
+      ((role . "tool") (content . "{}") (tool_name . "terminal")
+       (tool_call_id . "call-1"))
+      ((role . "tool") (content . "{}") (tool_name . "skills_list"))))
+   (let ((entries (hermes-chat--entries)))
+     (should (equal (mapcar (lambda (entry) (plist-get entry :content))
+                            entries)
+                    '("💻 terminal: make check" "📚 skills_list")))
+     (should (eq 'tool (plist-get (car entries) :role)))
+     (should-not (string-match-p "⚡ tool" (buffer-string))))))
+
 (ert-deftest hermes-chat-dashboard-resume-running-restores-inflight-guard ()
   (let* ((client-1 (hermes-test--dashboard-client))
          (client-2 (hermes-test--dashboard-client))

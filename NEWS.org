@@ -5,6 +5,8 @@
   - bugfix: The =Resume session= prompt shows canonical Emacs-Hermes sessions
     by their concise label instead of the stored
     =LABEL--TIMESTAMP--emacs= title suffix
+  - bugfix: A resumed chat's history shows each stored tool row by its tool
+    emoji, name and command instead of a bare =⚡ tool=
 
 * Version 0.9.9 (2026-12-27)
 
