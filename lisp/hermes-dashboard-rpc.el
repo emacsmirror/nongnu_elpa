@@ -162,10 +162,11 @@ receive the updated session info or error."
     hermes-dashboard-transport-session-list "session.list"
   "Send a `session.list' request for CLIENT.
 LIMIT caps ordinary listing; TITLE requests exact lookup within PROFILE,
-including hidden sessions and their resolved compression tip.
+including hidden sessions and their resolved compression tip.  SCOPE
+selects `live' sessions (the gateway default) or `stored' ones.
 RESOLVE and REJECT receive the
 asynchronous result or error."
-  :keys (limit profile title))
+  :keys (limit profile title scope))
 
 (hermes-dashboard-transport-define-rpc
     hermes-dashboard-transport-profiles-list "profiles.list"

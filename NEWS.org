@@ -2,6 +2,9 @@
 
 * Version 0.9.7
 
+  - The session browser's default listing asks the gateway for stored
+    sessions as well as its live feed, so resumable sessions with no live
+    transport are listed beside the live ones
   - bugfix: Attach to a Hermes 1.x Webapp when its HTML withholds the session
     token: Emacs reads the private =webapp/session-token= file under the
     =hermes_home= reported by =/api/status=, then =HERMES_HOME= and the

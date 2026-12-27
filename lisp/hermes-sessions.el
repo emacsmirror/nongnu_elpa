@@ -152,6 +152,20 @@
                    hit)))
        (or (hermes-transport--get result 'results) '()))))
 
+(defun hermes-sessions--merge-live-and-stored (live stored)
+  "Return a result combining LIVE and STORED `session.list' results.
+LIVE rows come first and keep their live fields; each STORED row whose
+durable id is not already present follows in gateway order."
+  (let ((seen (make-hash-table :test #'equal))
+        (sessions nil))
+    (dolist (result (list live stored))
+      (dolist (session (hermes-transport--get result 'sessions))
+        (let ((id (hermes-sessions--id session)))
+          (unless (or (string-empty-p id) (gethash id seen))
+            (puthash id t seen)
+            (push session sessions)))))
+    (list (cons 'sessions (nreverse sessions)) (cons 'scope "live+stored"))))
+
 (defun hermes-sessions--result-rows (result)
   "Return `tabulated-list' entries for a session list or search RESULT."
   (hermes-sessions--rows (hermes-sessions--result-sessions result)))
@@ -261,7 +275,9 @@ BODY and QUERY extend the request.  Fence session edits with a fresh snapshot."
          (total . ,(hermes-transport--get result 'total)))))))
 
 (defun hermes-sessions--fetch (client)
-  "Return current session browser result through CLIENT."
+  "Return current session browser result through CLIENT.
+The default listing combines the gateway live feed with its stored
+sessions; a refused stored listing degrades to the live feed alone."
   (cond
    (hermes-sessions--catalogue-profile (hermes-sessions--catalogue client))
    (hermes-sessions--search-query
@@ -277,8 +293,19 @@ BODY and QUERY extend the request.  Fence session edits with a fresh snapshot."
      `((profile . "all") (limit . 100)
        (archived . ,hermes-sessions--archived-filter))))
    (t
-    (hermes-dashboard-transport-call-fn
-     #'hermes-dashboard-transport-session-list client))))
+    (hermes--promise-then
+     (hermes--promise-all
+      (list
+       (hermes-dashboard-transport-call-fn
+        #'hermes-dashboard-transport-session-list client)
+       (hermes--promise-catch
+        (hermes-dashboard-transport-call-fn
+         #'hermes-dashboard-transport-session-list client
+         :scope "stored")
+        (lambda (_reason) nil))))
+     (lambda (results)
+       (hermes-sessions--merge-live-and-stored
+        (car results) (cadr results)))))))
 
 (defun hermes-sessions--scope-description ()
   "Return the active query scope from this session browser."

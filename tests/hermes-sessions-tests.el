@@ -1117,6 +1117,78 @@
           (kill-buffer "*Hermes Sessions*"))))))
 
 
+(ert-deftest hermes-sessions-list-merges-live-and-stored-sessions ()
+  "The default listing adds stored sessions the live feed does not carry."
+  (let (scopes)
+    (cl-letf (((symbol-function 'hermes-browser--existing-client)
+               (lambda () nil))
+              ((symbol-function 'hermes-dashboard-transport-acquire)
+               (lambda (&rest _) 'fake-client))
+              ((symbol-function 'hermes-dashboard-transport-release)
+               #'ignore)
+              ((symbol-function 'hermes-dashboard-transport-session-list)
+               (lambda (_client &rest args)
+                 (let ((scope (or (plist-get args :scope) "live")))
+                   (push scope scopes)
+                   (funcall (plist-get args :resolve)
+                            (if (equal scope "stored")
+                                '((sessions
+                                   . (((id . "s1") (title . "Duplicate")
+                                       (message_count . 0))
+                                      ((id . "s2") (title . "Stored only")
+                                       (message_count . 2))))
+                                  (scope . "stored"))
+                              '((sessions
+                                 . (((id . "s1") (title . "Live")
+                                     (message_count . 3))))
+                                (scope . "live"))))))))
+      (unwind-protect
+          (progn
+            (hermes-list-sessions)
+            (should (equal (sort (copy-sequence scopes) #'string<)
+                           '("live" "stored")))
+            (with-current-buffer "*Hermes Sessions*"
+              (should (equal (mapcar #'car tabulated-list-entries)
+                             '(("" . "s1") ("" . "s2"))))
+              (should (equal (hermes-transport--get
+                              (gethash '("" . "s1")
+                                       hermes-sessions--session-map)
+                              'title)
+                             "Live"))
+              (should (equal (hermes-transport--get
+                              (gethash '("" . "s2")
+                                       hermes-sessions--session-map)
+                              'title)
+                             "Stored only"))))
+        (when (get-buffer "*Hermes Sessions*")
+          (kill-buffer "*Hermes Sessions*"))))))
+
+(ert-deftest hermes-sessions-list-tolerates-refused-stored-listing ()
+  "A gateway refusing the stored scope still lists the live feed."
+  (cl-letf (((symbol-function 'hermes-browser--existing-client)
+             (lambda () nil))
+            ((symbol-function 'hermes-dashboard-transport-acquire)
+             (lambda (&rest _) 'fake-client))
+            ((symbol-function 'hermes-dashboard-transport-release)
+             #'ignore)
+            ((symbol-function 'hermes-dashboard-transport-session-list)
+             (lambda (_client &rest args)
+               (if (equal (plist-get args :scope) "stored")
+                   (funcall (plist-get args :reject)
+                            "Unknown parameter: scope")
+                 (funcall (plist-get args :resolve)
+                          '((sessions
+                             . (((id . "s1") (title . "Live")
+                                 (message_count . 3))))))))))
+    (unwind-protect
+        (progn
+          (hermes-list-sessions)
+          (with-current-buffer "*Hermes Sessions*"
+            (should (equal (mapcar #'car tabulated-list-entries)
+                           '(("" . "s1"))))))
+      (when (get-buffer "*Hermes Sessions*")
+        (kill-buffer "*Hermes Sessions*")))))
+
 (defun hermes-sessions-test--page (size offset)
   "Return a released-shape chronological history page of SIZE at OFFSET."
   (let ((messages (cl-loop for n from offset below (min size (+ offset 500))
