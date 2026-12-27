@@ -145,28 +145,64 @@ listed.  Dashboard, chat, browser-opening and setup entry points stay
 available globally.  Context filtering does not change key bindings or
 prevent direct invocation; commands retain their existing runtime checks.
 
-Point =hermes-dashboard-transport-url= at your running dashboard:
+=hermes-dashboard-transport-start-mode= defaults to =remote=:
+=hermes-dashboard-transport-url= (default =http://127.0.0.1:9119=) is treated
+as an already-running dashboard, even on loopback, and Emacs never spawns a
+local process.
+
+** Gateway-supervised webapp on 127.0.0.1:9119
+
+The gateway can serve the dashboard webapp itself, so no separate dashboard
+process is needed.  In =~/.hermes/config.yaml= enable the webapp on the
+standard dashboard port:
+
+#+begin_src yaml
+  webapp:
+    enabled: true
+    host: 127.0.0.1
+    port: 9119
+#+end_src
+
+Run the gateway under a systemd user service so it keeps running
+independently of Emacs (the working directory and =HERMES_HOME= select the
+same home that holds the config):
+
+#+begin_src ini
+  [Unit]
+  Description=Hermes Agent Gateway - Messaging Platform Integration
+  After=network-online.target
+  Wants=network-online.target
+
+  [Service]
+  Type=simple
+  ExecStart=/home/USER/.local/bin/hermes gateway run
+  WorkingDirectory=/home/USER/.hermes
+  Environment="HERMES_HOME=/home/USER/.hermes"
+  Restart=always
+  RestartSec=5
+
+  [Install]
+  WantedBy=default.target
+#+end_src
 
 #+begin_src sh
-  hermes dashboard --no-open --tui --host 127.0.0.1 --port 9119
+  systemctl --user enable --now hermes-gateway.service
+  ss -ltn | grep 127.0.0.1:9119
 #+end_src
 
-To keep a local dashboard independent of Emacs restarts, run it under an
-external supervisor (for example, a systemd user service), and explicitly
-attach rather than spawn:
+Emacs then attaches to =http://127.0.0.1:9119= with the default =remote=
+start mode; set =hermes-dashboard-transport-url= only if you chose another
+address or port.  Closing Emacs or reconnecting only closes the client
+socket; it does not stop the gateway or its webapp.  If the service is
+absent, attachment fails without starting a replacement.  Start/check your
+service explicitly, then retry or use =hermes-dashboard-reconnect=.
+=hermes-dashboard-restart= deliberately refuses externally managed
+dashboards.
 
-#+begin_src emacs-lisp
-  (setq hermes-dashboard-transport-start-mode 'remote
-        hermes-dashboard-transport-url "http://127.0.0.1:9119")
-#+end_src
-
-Here =remote= means externally managed, even on loopback.  Closing Emacs or
-reconnecting only closes the client socket; it does not stop the dashboard.
-If the service is absent, attachment fails without starting a replacement.
-Start/check your service explicitly, then retry or use
-=hermes-dashboard-reconnect=.  =hermes-dashboard-restart= deliberately refuses
-externally managed dashboards.  The default =auto= mode still spawns a local
-child for loopback endpoints; it is not the service-attachment setting.
+To let Emacs start and stop its own local dashboard instead, run
+=hermes dashboard --no-open --tui --host 127.0.0.1 --port 9119= and set
+=hermes-dashboard-transport-start-mode= to =auto= (loopback spawn) or
+=spawn= (always spawn).
 
 To use more than one dashboard, configure named instances:
 

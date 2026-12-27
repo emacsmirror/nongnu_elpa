@@ -57,11 +57,13 @@ Resolved at spawn time: a bare name is searched on variable `exec-path',
 with ~/.local/bin/hermes as a fallback."
   :type 'string)
 
-(defcustom hermes-dashboard-transport-start-mode 'auto
+(defcustom hermes-dashboard-transport-start-mode 'remote
   "How dashboard transport startup chooses between spawn and remote attach.
+`remote' (the default) always attaches to an externally managed dashboard,
+including one on a loopback address, and never starts a replacement.
+`spawn' always starts a local dashboard process.
 `auto' spawns when `hermes-dashboard-transport-url' is a loopback address and
-attaches remotely otherwise.  `spawn' always starts a local dashboard process.
-`remote' always attaches to an externally managed dashboard."
+attaches remotely otherwise."
   :type '(choice (const :tag "Auto" auto)
                  (const :tag "Spawn local dashboard" spawn)
                  (const :tag "Attach to remote dashboard" remote)))

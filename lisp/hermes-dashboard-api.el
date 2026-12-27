@@ -54,11 +54,13 @@
   "Address of the Hermes dashboard used for chat sessions.
 One URL covers both local and remote dashboards:
 
-- A loopback URL (the default `http://127.0.0.1:9119', the Hermes dashboard's
-  standard port) makes `auto' start mode spawn a local dashboard bound to that
-  host and port.
-- A non-loopback URL makes `auto' attach to that already-running dashboard.
-  `https://' and a reverse-proxy path prefix are supported, for example
+- The default `http://127.0.0.1:9119' is the Hermes dashboard's standard
+  address.  With the default `remote' start mode it attaches to a dashboard
+  already served there, such as the gateway-supervised webapp.
+- A loopback URL under `auto' start mode spawns a local dashboard bound to
+  that host and port; a non-loopback URL attaches to that already-running
+  dashboard.
+- `https://' and a reverse-proxy path prefix are supported, for example
   `https://example.test/hermes'.
 
 Use `hermes-dashboard-transport-start-mode' to force spawn or remote attach."

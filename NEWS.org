@@ -2,6 +2,10 @@
 
 * Version 0.9.7
 
+  - =hermes-dashboard-transport-start-mode= now defaults to =remote=, so
+    Emacs attaches to the configured dashboard (for example the
+    gateway-supervised webapp on =127.0.0.1:9119=) instead of spawning a
+    local child process; use =auto= or =spawn= to keep spawning
   - The dashboard no longer binds =TAB= / =S-TAB= (=<backtab>=) to step
     through the cards; =n= and =p= remain the navigation keys
   - The session browser's default listing asks the gateway for stored

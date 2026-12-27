@@ -3980,6 +3980,7 @@ other's session."
                (lambda () 4567)))
       (let ((hermes-dashboard-transport-make-process-function
              (lambda (&rest _plist) 'fake-process))
+            (hermes-dashboard-transport-start-mode 'spawn)
             (hermes-dashboard-transport-connect-retries 1)
             (hermes-dashboard-transport-ready-timeout nil)
             (hermes-dashboard-transport-websocket-open-function
@@ -4001,6 +4002,7 @@ other's session."
                (lambda () 4567)))
       (let ((hermes-dashboard-transport-make-process-function
              (lambda (&rest _plist) 'fake-process))
+            (hermes-dashboard-transport-start-mode 'spawn)
             (hermes-dashboard-transport-connect-retries 3)
             (hermes-dashboard-transport-ready-timeout nil)
             (hermes-dashboard-transport-websocket-open-function
@@ -4050,7 +4052,8 @@ other's session."
                (lambda () token))
               ((symbol-function 'hermes-dashboard-transport--pick-port)
                (lambda () 4567)))
-      (let ((hermes-dashboard-transport-make-process-function
+      (let ((hermes-dashboard-transport-start-mode 'spawn)
+            (hermes-dashboard-transport-make-process-function
              (lambda (&rest plist)
                (error "spawn failed with env %S" (plist-get plist :env)))))
         (let ((message (condition-case error
@@ -4073,7 +4076,8 @@ other's session."
                (lambda () 4567))
               ((symbol-function 'delete-process)
                (lambda (process) (setq deleted process))))
-      (let ((hermes-dashboard-transport-make-process-function
+      (let ((hermes-dashboard-transport-start-mode 'spawn)
+            (hermes-dashboard-transport-make-process-function
              (lambda (&rest _plist) 'fake-process))
             (hermes-dashboard-transport-connect-retries 1)
             (hermes-dashboard-transport-ready-timeout nil)
@@ -4089,7 +4093,8 @@ other's session."
                (lambda () "secret-token"))
               ((symbol-function 'hermes-dashboard-transport--pick-port)
                (lambda () 4567)))
-      (let ((hermes-dashboard-transport-make-process-function
+      (let ((hermes-dashboard-transport-start-mode 'spawn)
+            (hermes-dashboard-transport-make-process-function
              (lambda (&rest _plist) 'fake-process))
             (hermes-dashboard-transport-connect-retries 3)
             (hermes-dashboard-transport-ready-timeout nil)
@@ -4102,6 +4107,18 @@ other's session."
         (hermes-dashboard-transport-start)
         (should (= open-attempts 1))
         (should-not scheduled)))))
+
+(ert-deftest hermes-transport-dashboard-default-start-mode-is-remote ()
+  "The default start mode attaches to an externally managed dashboard."
+  (should (eq (default-value 'hermes-dashboard-transport-start-mode) 'remote))
+  (should (eq (plist-get (hermes-dashboard-transport--resolve-target
+                          :host "127.0.0.1" :port 9119)
+                         :mode)
+              'remote))
+  (should (eq (plist-get (hermes-dashboard-transport--resolve-target
+                          :host "127.0.0.1" :port 9119 :start-mode 'auto)
+                         :mode)
+              'spawn)))
 
 (ert-deftest hermes-transport-dashboard-readiness-window-is-bounded ()
   "The async connect retry window covers a cold start without the old 45s budget."
@@ -4203,6 +4220,7 @@ other's session."
               ((symbol-function 'hermes-dashboard-transport--pick-port)
                (lambda () 4567)))
       (let ((hermes-dashboard-transport-command "hermes")
+            (hermes-dashboard-transport-start-mode 'spawn)
             (hermes-dashboard-transport-make-process-function
              (lambda (&rest _plist) 'fake-process))
             (hermes-dashboard-transport-ready-timeout nil)
@@ -4295,7 +4313,8 @@ other's session."
                (lambda (websocket) (setq closed websocket)))
               ((symbol-function 'delete-process)
                (lambda (process) (setq deleted process))))
-      (let ((hermes-dashboard-transport-make-process-function
+      (let ((hermes-dashboard-transport-start-mode 'spawn)
+            (hermes-dashboard-transport-make-process-function
              (lambda (&rest _plist) 'fake-process))
             (hermes-dashboard-transport-ready-timeout 1)
             (hermes-dashboard-transport-schedule-function
@@ -4650,6 +4669,7 @@ other's session."
                (lambda (_file) nil)))
       (let ((hermes-dashboard-transport-command "hermes")
             (hermes-dashboard-transport-url "http://127.0.0.1:4567")
+            (hermes-dashboard-transport-start-mode 'spawn)
             (hermes-dashboard-transport-make-process-function
              (lambda (&rest plist)
                (setq process-plist plist)
@@ -5561,7 +5581,8 @@ url.el flags every 4xx/5xx via the callback status; the useless
                (lambda () "token"))
               ((symbol-function 'hermes-dashboard-transport--pick-port)
                (lambda () 4567)))
-      (let ((hermes-dashboard-transport-ready-timeout nil)
+      (let ((hermes-dashboard-transport-start-mode 'spawn)
+            (hermes-dashboard-transport-ready-timeout nil)
             (hermes-dashboard-transport-connect-retries 2)
             (hermes-dashboard-transport-make-process-function
              (lambda (&rest _args) 'process))
