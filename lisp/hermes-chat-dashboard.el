@@ -90,6 +90,7 @@ number and the prompt that launched it.")
 (defvar hermes-chat--dashboard-token)
 (defvar hermes-chat--dashboard-detached-assistant-id)
 (defvar hermes-chat--dashboard-running-p)
+(defvar hermes-chat--dashboard-execution-generation)
 (defvar hermes-chat--dashboard-session-ready-p)
 (defvar hermes-chat--dashboard-stream-assistant-id)
 (defvar hermes-chat--dashboard-suppress-stream-p)
@@ -789,6 +790,7 @@ This also retries kinds the backend earlier reported as unsupported."
   (let ((detached (hermes-chat--work-stop)))
     (setq hermes-chat--dashboard-session-ready-p nil
           hermes-chat--dashboard-running-p nil
+          hermes-chat--dashboard-execution-generation nil
           hermes-chat--dashboard-active-session-id nil)
     ;; After detaching, so an open controls view shows it disconnected.
     (hermes-session-control-forget)
@@ -1161,6 +1163,8 @@ When INTERRUPTED-P is non-nil, also clear the interrupt request state."
 
 (defun hermes-chat--handle-transport-event (assistant-id event)
   "Apply transport EVENT to ASSISTANT-ID in the current chat buffer."
+  (hermes-chat--dashboard-note-execution-generation
+   (plist-get event :execution-generation))
   (hermes-chat--dashboard-note-session-info event)
   (hermes-chat--dashboard-note-server-queued-terminal event)
   (cond
@@ -1288,6 +1292,15 @@ The shared CLIENT contributes no session identity on a shared socket."
        result '(stored_session_id resumed session_key))
       active-id))
 
+(defun hermes-chat--dashboard-note-execution-generation (value)
+  "Record execution generation VALUE for the current dashboard session.
+VALUE must be an integer; an older generation never replaces a newer one, so
+a replay of prior frames cannot move the fence backwards."
+  (when (and (integerp value)
+             (or (null hermes-chat--dashboard-execution-generation)
+                 (> value hermes-chat--dashboard-execution-generation)))
+    (setq hermes-chat--dashboard-execution-generation value)))
+
 (defun hermes-chat--dashboard-record-session (client result)
   "Record live and durable session identifiers from RPC RESULT in this buffer.
 CLIENT is the shared transport client; it is used only to bind the
@@ -1297,6 +1310,10 @@ shared client."
                (hermes-chat--dashboard-active-id-from-result client result)))
     (let ((stored-id
            (hermes-chat--dashboard-stored-id-from-result client result active-id)))
+      (unless (equal active-id hermes-chat--dashboard-active-session-id)
+        (setq hermes-chat--dashboard-execution-generation nil))
+      (hermes-chat--dashboard-note-execution-generation
+       (hermes-transport--get result 'execution_generation))
       (setq hermes-chat--dashboard-active-session-id active-id
             hermes-chat--session-id stored-id
             hermes-chat--dashboard-session-ready-p t)

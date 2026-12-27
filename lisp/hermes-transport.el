@@ -1517,42 +1517,65 @@ account operations belong to the Connectors page, not a chat."
         (list :type 'connection :event type :session-id session
               :operation snapshot)))))
 
+(defun hermes-dashboard-transport--frame-execution-generation (params payload)
+  "Return the execution generation carried by PARAMS or PAYLOAD, or nil."
+  (let ((generation (hermes-transport--get params 'execution_generation)))
+    (if (integerp generation)
+        generation
+      (let ((payload-generation
+             (hermes-transport--get payload 'execution_generation)))
+        (and (integerp payload-generation) payload-generation)))))
+
 (defun hermes-dashboard-transport--normalize-event-frame (frame)
   "Return normalized transport events for JSON-RPC event FRAME."
   (let* ((params (hermes-transport--get frame 'params))
          (type (hermes-transport--scalar-string
                 (hermes-transport--get params 'type)))
-         (payload (or (hermes-transport--get params 'payload) '())))
-    (pcase type
-      ((or "connection.request" "connection.update")
-       (when-let* ((event (hermes-dashboard-transport--connection-event
-                          type params payload)))
-         (list event)))
-      ("gateway.ready"
-       (list (hermes-dashboard-transport--status-event
-              type params payload "ready" "Hermes dashboard connected")))
-      ("session.info"
-       (list (hermes-dashboard-transport--session-info-event type params payload)))
-      ("goal.changed"
-       (list (plist-put
-              (plist-put (hermes-dashboard-transport--event-base type params payload)
-                         :type 'goal)
-              :goal (hermes-dashboard-transport--goal-plist payload))))
-      ("error"
-       (list (hermes-dashboard-transport--payload-event type params payload 'error)))
-      ("status.update"
-       (let ((status (hermes-transport--scalar-string
-                      (or (hermes-transport--get payload 'kind)
-                          (hermes-transport--get payload 'status)))))
-         (list (hermes-dashboard-transport--status-event
-                type params payload status
-                (hermes-dashboard-transport--payload-text payload)))))
-      ((or "approval.request" "clarify.request" "sudo.request"
-           "secret.request" "terminal.read.request")
-       (list (hermes-dashboard-transport--prompt-request-event type params payload)))
-      ((or "sudo.expire" "secret.expire" "clarify.expire" "terminal.read.expire")
-       (list (hermes-dashboard-transport--prompt-expire-event type params payload)))
-      (_ (hermes-dashboard-transport--normalize-activity-events type params payload)))))
+         (payload (or (hermes-transport--get params 'payload) '()))
+         (events
+          (pcase type
+            ((or "connection.request" "connection.update")
+             (when-let* ((event (hermes-dashboard-transport--connection-event
+                                type params payload)))
+               (list event)))
+            ("gateway.ready"
+             (list (hermes-dashboard-transport--status-event
+                    type params payload "ready" "Hermes dashboard connected")))
+            ("session.info"
+             (list (hermes-dashboard-transport--session-info-event
+                    type params payload)))
+            ("goal.changed"
+             (list (plist-put
+                    (plist-put (hermes-dashboard-transport--event-base
+                                type params payload)
+                               :type 'goal)
+                    :goal (hermes-dashboard-transport--goal-plist payload))))
+            ("error"
+             (list (hermes-dashboard-transport--payload-event
+                    type params payload 'error)))
+            ("status.update"
+             (let ((status (hermes-transport--scalar-string
+                            (or (hermes-transport--get payload 'kind)
+                                (hermes-transport--get payload 'status)))))
+               (list (hermes-dashboard-transport--status-event
+                      type params payload status
+                      (hermes-dashboard-transport--payload-text payload)))))
+            ((or "approval.request" "clarify.request" "sudo.request"
+                 "secret.request" "terminal.read.request")
+             (list (hermes-dashboard-transport--prompt-request-event
+                    type params payload)))
+            ((or "sudo.expire" "secret.expire" "clarify.expire"
+                 "terminal.read.expire")
+             (list (hermes-dashboard-transport--prompt-expire-event
+                    type params payload)))
+            (_ (hermes-dashboard-transport--normalize-activity-events
+                type params payload)))))
+    (when-let* ((generation
+                 (hermes-dashboard-transport--frame-execution-generation
+                  params payload)))
+      (dolist (event events)
+        (plist-put event :execution-generation generation)))
+    events))
 
 (defun hermes-dashboard-transport--notification-event (type params payload)
   "Return a normalized notification event for TYPE/PARAMS/PAYLOAD.

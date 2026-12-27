@@ -1,5 +1,12 @@
 #+title: emacs-hermes Changelog
 
+* Version 0.9.12 (unreleased)
+
+  - bugfix: Interrupting and steering a run (=C-c C-c=, =C-c C-i= or
+    =C-c C-s=) sends the session's current execution generation, so the
+    Hermes 1.x gateway accepts the control request instead of refusing it
+    as =stale_generation=
+
 * Version 0.9.11 (2026-12-28)
 
   - bugfix: Clearing a chat (=C-c C-k= or =/clear=) forgets the old session

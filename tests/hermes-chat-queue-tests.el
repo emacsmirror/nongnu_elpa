@@ -1283,6 +1283,44 @@
          (should (string-match-p "Interrupted"
                                  (hermes-test--header-line-string))))))))
 
+(ert-deftest hermes-chat-interrupt-sends-execution-generation ()
+  "Interrupt sends the session's latest execution generation."
+  (let ((client (hermes-test--dashboard-client))
+        interrupt-args)
+    (cl-letf (((symbol-function 'hermes-transport-send)
+               (lambda (&rest _args) (error "CLI fallback should not run")))
+              ((symbol-function 'hermes-dashboard-transport-start)
+               (lambda (&rest args)
+                 (setf (hermes-dashboard-transport-client-callback client)
+                       (plist-get args :callback))
+                 client))
+              ((symbol-function 'hermes-dashboard-transport-session-create)
+               (lambda (_client &rest args)
+                 (setq args (hermes-test--released-create-args args))
+                 (funcall (plist-get args :resolve)
+                          '((session_id . "sid-active")
+                            (execution_generation . 1)))))
+              ((symbol-function 'hermes-dashboard-transport-prompt-submit)
+               (lambda (&rest _args) nil))
+              ((symbol-function 'hermes-dashboard-transport-session-interrupt)
+               (lambda (_client &rest args)
+                 (setq interrupt-args args)
+                 (funcall (plist-get args :resolve)
+                          '((status . "interrupted"))))))
+      (let ((hermes-transport-send-function #'hermes-transport-send))
+        (hermes-test-with-chat-buffer
+         (insert "long running prompt")
+         (hermes-chat-send)
+         ;; Every turn frame carries the claim's execution generation.
+         (hermes-test--emit-dashboard-event
+          client "message.delta" '((text . "partial")) 2)
+         ;; A replayed older frame must not move the fence backwards.
+         (hermes-test--emit-dashboard-event
+          client "message.delta" '((text . " replay")) 1)
+         (hermes-chat-interrupt)
+         (should (equal (plist-get interrupt-args :session-id) "sid-active"))
+         (should (eql (plist-get interrupt-args :execution-generation) 2)))))))
+
 (ert-deftest hermes-chat-interrupt-freezes-partial-reply ()
   "Interrupt keeps streamed text and ignores later cancellation payloads."
   (let ((client (hermes-test--dashboard-client)) interrupt-resolve)

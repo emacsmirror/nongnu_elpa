@@ -1251,6 +1251,7 @@ A no-op when the entry is gone (e.g. the chat was cleared mid-steer)."
       (hermes-dashboard-transport-session-steer
        client content
        :session-id session-id
+       :execution-generation hermes-chat--dashboard-execution-generation
        :resolve (lambda (result)
                   (hermes-chat--in-buffer buffer
                     (when (and (memq owner hermes-chat--pending-steers)
@@ -1442,6 +1443,7 @@ shell-style \\[hermes-chat-interrupt-turn] is always safe to press."
         (hermes-dashboard-transport-session-interrupt
          hermes-chat--dashboard-client
          :session-id hermes-chat--dashboard-active-session-id
+         :execution-generation hermes-chat--dashboard-execution-generation
          :resolve (hermes-chat--interrupt-resolve-callback
                    buffer assistant-id generation)
          :reject (hermes-chat--interrupt-reject-callback

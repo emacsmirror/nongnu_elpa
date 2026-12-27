@@ -296,8 +296,10 @@ retain explicitly supplied readback, including a differing workspace."
                  (session_id . "sid-prompt")
                  (payload . ,payload)))))))
 
-(defun hermes-test--emit-dashboard-event (client type payload)
-  "Emit dashboard event TYPE with PAYLOAD through CLIENT."
+(defun hermes-test--emit-dashboard-event
+    (client type payload &optional execution-generation)
+  "Emit dashboard event TYPE with PAYLOAD through CLIENT.
+EXECUTION-GENERATION, when non-nil, rides the frame's top-level params."
   (hermes-dashboard-transport--handle-frame
    client
    (hermes-dashboard-transport--encode-frame
@@ -305,6 +307,8 @@ retain explicitly supplied readback, including a differing workspace."
       (method . "event")
       (params . ((type . ,type)
                  (session_id . "sid-active")
+                 ,@(when execution-generation
+                     `((execution_generation . ,execution-generation)))
                  (payload . ,payload)))))))
 
 (defun hermes-test--emit-dashboard-idle (client &optional session-id)

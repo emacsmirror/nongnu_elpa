@@ -414,8 +414,9 @@ REJECT receive the asynchronous result or error."
 (hermes-dashboard-transport-define-rpc
     hermes-dashboard-transport-session-interrupt "session.interrupt"
   "Send `session.interrupt' for CLIENT's SESSION-ID or active session.
+EXECUTION-GENERATION fences the Stop to the session's current run.
 RESOLVE and REJECT receive the asynchronous result or error."
-  :session t)
+  :keys (execution-generation) :session t)
 
 (hermes-dashboard-transport-define-rpc
     hermes-dashboard-transport-process-stop "process.stop"
@@ -451,9 +452,10 @@ that one, so callers try each in turn."
 (hermes-dashboard-transport-define-rpc
     hermes-dashboard-transport-session-steer "session.steer"
   "Send TEXT through `session.steer' for CLIENT's active session.
-SESSION-ID selects the live dashboard session.  RESOLVE and REJECT receive the
+SESSION-ID selects the live dashboard session.  EXECUTION-GENERATION fences
+the steer to the session's current run.  RESOLVE and REJECT receive the
 result or error."
-  :args (text) :session t)
+  :args (text) :keys (execution-generation) :session t)
 
 (hermes-dashboard-transport-define-rpc
     hermes-dashboard-transport-session-compress "session.compress"
