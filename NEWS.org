@@ -2,6 +2,8 @@
 
 * Version 0.9.7
 
+  - The dashboard no longer binds =TAB= / =S-TAB= (=<backtab>=) to step
+    through the cards; =n= and =p= remain the navigation keys
   - The session browser's default listing asks the gateway for stored
     sessions as well as its live feed, so resumable sessions with no live
     transport are listed beside the live ones
