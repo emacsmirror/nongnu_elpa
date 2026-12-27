@@ -439,6 +439,15 @@ RESOLVE and REJECT receive the asynchronous result or error."
   :session t)
 
 (hermes-dashboard-transport-define-rpc
+    hermes-dashboard-transport-session-info "session.info"
+  "Fetch CLIENT's SESSION-ID record via `session.info'.
+RESOLVE and REJECT receive the asynchronous result or error.  The Hermes 1.0
+gateway serves this method and carries the stored `title' in the result; it
+does not serve `session.title', and older in-process dashboards serve only
+that one, so callers try each in turn."
+  :session t)
+
+(hermes-dashboard-transport-define-rpc
     hermes-dashboard-transport-session-steer "session.steer"
   "Send TEXT through `session.steer' for CLIENT's active session.
 SESSION-ID selects the live dashboard session.  RESOLVE and REJECT receive the

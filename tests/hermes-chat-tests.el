@@ -127,6 +127,27 @@
        (should (equal (plist-get sent :title)
                       "Renamed--20260807T183045.000000Z--emacs"))))))
 
+(ert-deftest hermes-chat-rename-goes-through-the-title-registry ()
+  "A registered setter receives the client, the live session id, the title and both callbacks."
+  (let ((called nil))
+    (cl-letf (((symbol-function 'current-time)
+               (lambda () (encode-time 45 30 18 7 8 2026 t)))
+              ((symbol-function 'hermes-chat--dashboard-session-attached-p)
+               (lambda () t))
+              ((symbol-function 'hermes-dashboard-transport-session-title)
+               (lambda (&rest _) (error "the RPC wrapper must not be called"))))
+      (let ((hermes-chat--set-session-title-function
+             (lambda (client session-id title resolve reject)
+               (setq called (list client session-id title resolve reject)))))
+        (hermes-test-with-chat-buffer
+         (setq hermes-chat--dashboard-active-session-id "sid-1")
+         (hermes-chat-rename "Renamed")
+         (should (eq (nth 0 called) hermes-chat--dashboard-client))
+         (should (equal (nth 1 called) "sid-1"))
+         (should (equal (nth 2 called) "Renamed--20260807T183045.000000Z--emacs"))
+         (should (functionp (nth 3 called)))
+         (should (functionp (nth 4 called))))))))
+
 (ert-deftest hermes-chat-rename-prompt-rejects-replaced-owner ()
   "A real rename answer cannot mutate any replacement owner."
   (dolist (changed '(lifetime transport session fresh-session client mode killed))
@@ -801,6 +822,25 @@
            (should (equal hermes-chat--title "Auto Title"))
            (should (equal (buffer-name) project-name))
            (should (= pushes 0))))))))
+
+(ert-deftest hermes-chat-title-fetch-goes-through-the-registry ()
+  "A registered reader supplies the title applied after a turn settles."
+  (let ((called nil))
+    (cl-letf (((symbol-function 'hermes-chat--dashboard-session-attached-p)
+               (lambda () t))
+              ((symbol-function 'hermes-dashboard-transport-session-title-fetch)
+               (lambda (&rest _) (error "the RPC wrapper must not be called"))))
+      (let ((hermes-chat--fetch-session-title-function
+             (lambda (client session-id resolve)
+               (setq called (list client session-id))
+               (funcall resolve '((title . "Gateway Title") (source . "cli"))))))
+        (hermes-test-with-chat-buffer
+         (setq hermes-chat--dashboard-active-session-id "sid-1")
+         (hermes-chat--fetch-session-title
+          (current-buffer) hermes-chat--lifecycle-generation)
+         (should (eq (nth 0 called) hermes-chat--dashboard-client))
+         (should (equal (nth 1 called) "sid-1"))
+         (should (equal hermes-chat--title "Gateway Title")))))))
 
 (ert-deftest hermes-chat-manual-title-survives-refresh ()
   "A manually set title is not overwritten by the automatic refresh."

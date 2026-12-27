@@ -11,6 +11,10 @@
   - bugfix: Hermes 1.x sessions use the accepted =tui= source, omit refused
     =session.create= fields (=cols=, =messages=), and send a fresh
     =submission_id= with each =prompt.submit=
+  - bugfix: Chat session renaming (=C-c C-r=) and the post-turn title refresh
+    fall back on the Hermes 1.x gateway, which refuses =session.title= with
+    =unknown method=: the rename goes through the REST session PATCH route and
+    the title read through =session.info=
 
 * Version 0.9.6 (2026-12-03)
 

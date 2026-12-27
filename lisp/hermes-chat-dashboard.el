@@ -2674,24 +2674,45 @@ even after the unsuffixed sibling is gone."
     (unless (hermes-chat--name-collision-variant-p name (buffer-name))
       (rename-buffer name t))))
 
+(defvar hermes-chat--set-session-title-function nil
+  "Function pushing a session title to the server, or nil for `session.title'.
+`hermes-sessions' registers its REST-backed setter here, keeping this file
+free of an upward dependency.  It receives CLIENT, SESSION-ID, TITLE, RESOLVE,
+and REJECT; RESOLVE receives the result, REJECT the error message.")
+
+(defvar hermes-chat--fetch-session-title-function nil
+  "Function reading a session's stored title, or nil for `session.title'.
+`hermes-sessions' registers its `session.info' fallback here.  It receives
+CLIENT, SESSION-ID, and RESOLVE; RESOLVE receives the record, whose `title'
+is applied.  Its rejections are dropped: a background read never errors.")
+
 (defun hermes-chat--push-session-title (title)
-  "Push TITLE to the server with `session.title' when a session is attached.
+  "Push TITLE to the server when a session is attached.
 With no live session, keep the title as local session metadata."
   (if (and (hermes-chat--dashboard-session-attached-p)
            hermes-chat--dashboard-active-session-id)
-      (let ((buffer (current-buffer))
-            (lifetime hermes-chat--lifecycle-generation))
-        (hermes-dashboard-transport-session-title
-         hermes-chat--dashboard-client
-         :session-id hermes-chat--dashboard-active-session-id
-         :title title
-         :resolve (lambda (result)
-                    (hermes-chat--in-lifetime buffer lifetime
-                      (when (eq (hermes-transport--get result 'pending) t)
-                        (message "Title queued; applies once the session is saved"))))
-         :reject (lambda (message)
-                   (hermes-chat--in-lifetime buffer lifetime
-                     (hermes-chat--command-error message)))))
+      (let* ((buffer (current-buffer))
+             (lifetime hermes-chat--lifecycle-generation)
+             (on-resolve
+              (lambda (result)
+                (hermes-chat--in-lifetime buffer lifetime
+                  (when (eq (hermes-transport--get result 'pending) t)
+                    (message "Title queued; applies once the session is saved")))))
+             (on-reject
+              (lambda (message)
+                (hermes-chat--in-lifetime buffer lifetime
+                  (hermes-chat--command-error message)))))
+        (if hermes-chat--set-session-title-function
+            (funcall hermes-chat--set-session-title-function
+                     hermes-chat--dashboard-client
+                     hermes-chat--dashboard-active-session-id title
+                     on-resolve on-reject)
+          (hermes-dashboard-transport-session-title
+           hermes-chat--dashboard-client
+           :session-id hermes-chat--dashboard-active-session-id
+           :title title
+           :resolve on-resolve
+           :reject on-reject)))
     (message "Session title saved locally; no live session to update")))
 
 (defun hermes-chat--apply-session-title (title)
@@ -2725,14 +2746,21 @@ Guards are re-checked here since this runs after the turn settles."
   (hermes-chat--in-lifetime buffer lifetime
     (when (and (hermes-chat--dashboard-session-attached-p)
                (not hermes-chat--title-manual-p))
-      (hermes-dashboard-transport-session-title-fetch
-       hermes-chat--dashboard-client
-       :session-id hermes-chat--dashboard-active-session-id
-       :resolve (lambda (result)
-                  (hermes-chat--apply-fetched-title buffer lifetime result))
-       ;; A background title fetch must never surface as a chat error; swallow
-       ;; failures rather than letting them reach the transport callback.
-       :reject #'ignore))))
+      (let ((on-resolve
+             (lambda (result)
+               (hermes-chat--apply-fetched-title buffer lifetime result))))
+        (if hermes-chat--fetch-session-title-function
+            (funcall hermes-chat--fetch-session-title-function
+                     hermes-chat--dashboard-client
+                     hermes-chat--dashboard-active-session-id on-resolve)
+          ;; A background title fetch must never surface as a chat error;
+          ;; swallow failures rather than letting them reach the transport
+          ;; callback.
+          (hermes-dashboard-transport-session-title-fetch
+           hermes-chat--dashboard-client
+           :session-id hermes-chat--dashboard-active-session-id
+           :resolve on-resolve
+           :reject #'ignore))))))
 
 (defun hermes-chat--maybe-refresh-session-title ()
   "Schedule a server session-title refresh for this buffer after a turn settles.
