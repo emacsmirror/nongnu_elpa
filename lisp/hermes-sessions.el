@@ -922,8 +922,11 @@ It is the session's start time and nothing else."
     (concat "  " (propertize time 'face 'completions-annotations))))
 
 (defun hermes-sessions--resume-label (session)
-  "Return the completion label naming SESSION."
-  (or (hermes-sessions--non-empty-field session 'title)
+  "Return the completion label naming SESSION.
+Canonical Emacs-Hermes titles show their concise label; the timestamp and
+creator suffix stay in the stored session record."
+  (or (hermes-session-title-chat-display
+       (hermes-sessions--non-empty-field session 'title))
       (hermes-sessions--id session)))
 
 (defun hermes-sessions--resume-rows (sessions)

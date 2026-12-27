@@ -1595,6 +1595,21 @@
                            rows)
                    '("abcdefgh1234" "xyz987654321" "untitled-id")))))
 
+(ert-deftest hermes-sessions-resume-rows-strip-canonical-title-suffix ()
+  "Canonical Emacs-Hermes titles show only their label in the resume list."
+  (let ((rows (hermes-sessions--resume-rows
+               '(((id . "abcdefgh1234")
+                  (title . ".emacs.d--20261227T201945.287763Z--emacs"))
+                 ((id . "xyz987654321")
+                  (title . ".emacs.d--20261227T181106.172569Z--emacs"))
+                 ((id . "foreign-id") (title . "Plain title"))))))
+    (should (equal (mapcar #'car rows)
+                   '(".emacs.d [abcdefgh]" ".emacs.d [xyz98765]"
+                     "Plain title")))
+    (should (equal (mapcar (lambda (row) (hermes-sessions--id (cdr row)))
+                           rows)
+                   '("abcdefgh1234" "xyz987654321" "foreign-id")))))
+
 (ert-deftest hermes-sessions-resume-choice-loads-the-list-before-prompting ()
   "The listing lands before the prompt opens, announced in the echo area."
   (let* ((sessions '(((id . "s1") (title . "First") (message_count . 2))

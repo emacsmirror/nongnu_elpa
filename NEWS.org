@@ -1,5 +1,11 @@
 #+title: emacs-hermes Changelog
 
+* Version 0.9.10 (unreleased)
+
+  - bugfix: The =Resume session= prompt shows canonical Emacs-Hermes sessions
+    by their concise label instead of the stored
+    =LABEL--TIMESTAMP--emacs= title suffix
+
 * Version 0.9.9 (2026-12-27)
 
   - Switching to the dashboard places the cursor on the first chat card in
