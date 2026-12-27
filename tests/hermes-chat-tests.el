@@ -2706,6 +2706,67 @@ session with that title, so a kept title resumed the cleared session."
        (should (stringp title))
        (should-not (equal title cleared))))))
 
+(ert-deftest hermes-chat-clear-titles-abandoned-session ()
+  "Clearing retitles the abandoned session from its opening user message."
+  (let ((client (hermes-test--dashboard-client)) stored)
+    (hermes-test-with-chat-buffer
+     (setq hermes-chat--dashboard-client client
+           hermes-chat--dashboard-active-session-id "sid-live"
+           hermes-chat--session-id "sid-stored"
+           hermes-chat--title "Hermes Chat--20260102T030405.123456Z--emacs")
+     (hermes-chat--insert-entry
+      (list :id "u1" :role 'user :content "  Fix the title\nsecond line"))
+     (hermes-chat--insert-entry
+      (list :id "a1" :role 'assistant :content "Done"))
+     (let ((hermes-chat--store-session-title-function
+            (lambda (sent-client session-id title)
+              (setq stored (list sent-client session-id title))
+              (hermes--promise-resolved nil))))
+       (hermes-chat--reset-transcript))
+     (should (equal stored
+                    (list client "sid-live"
+                          "Fix the title--20260102T030405.123456Z--emacs")))
+     (should-not hermes-chat--title)
+     (should-not hermes-chat--session-id))))
+
+(ert-deftest hermes-chat-clear-titles-untitled-live-session ()
+  "Clearing titles a live session whose local title is not recorded yet."
+  (let ((client (hermes-test--dashboard-client)) stored)
+    (hermes-test-with-chat-buffer
+     (setq hermes-chat--dashboard-client client
+           hermes-chat--dashboard-active-session-id "sid-live")
+     (hermes-chat--insert-entry
+      (list :id "u1" :role 'user :content "Explain the retry budget"))
+     (let ((hermes-chat--store-session-title-function
+            (lambda (_client session-id title)
+              (setq stored (list session-id title))
+              (hermes--promise-resolved nil))))
+       (hermes-chat--reset-transcript))
+     (should (equal (car stored) "sid-live"))
+     (should (string-prefix-p "Explain the retry budget--" (cadr stored))))))
+
+(ert-deftest hermes-chat-clear-keeps-meaningful-session-title ()
+  "Clearing leaves a pinned, foreign or already meaningful title untouched."
+  (dolist (case '(("Kenshi Haiku--20260102T030405.123456Z--emacs" t t)
+                  ("Fixing the build" nil t)
+                  ("Kenshi Haiku--20260102T030405.123456Z--emacs" nil t)
+                  ("Hermes Chat--20260102T030405.123456Z--emacs" nil nil)))
+    (let ((client (hermes-test--dashboard-client)) stored)
+      (hermes-test-with-chat-buffer
+       (setq hermes-chat--title (nth 0 case)
+             hermes-chat--title-manual-p (nth 1 case)
+             hermes-chat--dashboard-client client
+             hermes-chat--dashboard-active-session-id "sid-live")
+       (when (nth 2 case)
+         (hermes-chat--insert-entry
+          (list :id "u1" :role 'user :content "Opening question")))
+       (let ((hermes-chat--store-session-title-function
+              (lambda (_client _session title)
+                (setq stored title)
+                (hermes--promise-resolved nil))))
+         (hermes-chat--reset-transcript))
+       (should-not stored)))))
+
 (ert-deftest hermes-chat-new-buffer-while-pending ()
   (let (original new)
     (hermes-test-with-chat-buffer

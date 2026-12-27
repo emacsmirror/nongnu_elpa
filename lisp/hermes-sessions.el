@@ -1087,12 +1087,25 @@ The chat facade calls this through
    resolve
    #'ignore))
 
+(defun hermes-sessions--store-chat-title (client session-id title)
+  "Store SESSION-ID's TITLE on CLIENT through the REST API.
+Return a promise of the stored record.  Unlike
+`hermes-sessions--push-chat-title', no `session.title' RPC is sent, so the
+request finishes after the chat buffer has released its socket.  The chat
+facade calls this through `hermes-chat--store-session-title-function'."
+  (hermes-sessions--rest
+   client "PATCH"
+   (concat "/api/sessions/" (url-hexify-string session-id))
+   `((title . ,title))))
+
 ;; The chat facade pushes and reads titles through this registry rather than
 ;; requiring the REST fallbacks above, which live in this downstream file.
 (setq hermes-chat--set-session-title-function
       #'hermes-sessions--push-chat-title
       hermes-chat--fetch-session-title-function
-      #'hermes-sessions--fetch-chat-title)
+      #'hermes-sessions--fetch-chat-title
+      hermes-chat--store-session-title-function
+      #'hermes-sessions--store-chat-title)
 
 (defun hermes-sessions--session-with-title (session title)
   "Return SESSION with TITLE shadowing its previous title field."

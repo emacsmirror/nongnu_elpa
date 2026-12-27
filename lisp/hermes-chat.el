@@ -1840,9 +1840,10 @@ for that."
 
 (defun hermes-chat--reset-transcript ()
   "Tear down the live session and re-initialize this chat buffer empty.
-Stops any live dashboard client, clears the EWOC transcript and header, and
-forgets both the live and durable session ids and the session title so the
-next send starts fresh."
+Retitles the abandoned session from its opening message, stops any live
+dashboard client, clears the EWOC transcript and header, and forgets both
+the live and durable session ids and the session title so the next send
+starts fresh."
   (let* ((active-sink
           (and (eq (car hermes-chat--reset-clarify-owner-sink)
                    (current-buffer))
@@ -1850,6 +1851,7 @@ next send starts fresh."
          (outermost (null active-sink))
          (hermes-chat--reset-clarify-owner-sink
           (or active-sink (list (current-buffer) nil))))
+    (hermes-chat--retitle-abandoned-session)
     (hermes-chat-draft--cancel)
     (run-hooks 'hermes-chat-cleanup-functions)
     (hermes-chat--invalidate-transport-state)

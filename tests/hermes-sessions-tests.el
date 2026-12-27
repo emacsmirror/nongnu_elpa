@@ -60,6 +60,36 @@
                     "emacs-hermes--20260807T183045.000000Z--other")
                    "emacs-hermes--20260807T183045.000000Z--other"))))
 
+(ert-deftest hermes-session-title-derived-label-trims-opening-message ()
+  "Derived labels take the first line, collapse whitespace and cut at a word."
+  (should (equal (hermes-session-title-derived-label
+                  "\n  Fix the   title \nsecond line")
+                 "Fix the title"))
+  (let ((label (hermes-session-title-derived-label
+                (concat (make-string 30 ?a) " " (make-string 40 ?b)))))
+    (should (equal label (concat (make-string 30 ?a) "…")))
+    (should (string-suffix-p "…" label)))
+  (let ((label (hermes-session-title-derived-label (make-string 60 ?x))))
+    (should (= (length label) (1+ hermes-session-title-derived-limit)))
+    (should (string-prefix-p
+             (make-string hermes-session-title-derived-limit ?x)
+             label)))
+  (should-not (hermes-session-title-derived-label "  \n ")))
+
+(ert-deftest hermes-sessions-store-chat-title-patches-rest ()
+  "The clear-time title store PATCHes the REST session route."
+  (let (calls)
+    (cl-letf (((symbol-function 'hermes-sessions--rest)
+               (lambda (client method path &optional body query)
+                 (setq calls (list client method path body query))
+                 (hermes--promise-resolved '((ok . t))))))
+      (should (eq hermes-chat--store-session-title-function
+                  #'hermes-sessions--store-chat-title))
+      (hermes-sessions--store-chat-title 'client "sid/1" "Label--TS--emacs"))
+    (should (equal calls
+                   (list 'client "PATCH" "/api/sessions/sid%2F1"
+                         '((title . "Label--TS--emacs")) nil)))))
+
 (ert-deftest hermes-sessions-rows-face-every-column ()
   "Session rows give every column its own face."
   (let* ((row (car (hermes-sessions--rows

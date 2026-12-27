@@ -6,6 +6,9 @@
     title, so the next message creates a fresh session instead of resuming
     the cleared one through the Hermes 1.x gateway's create-if-missing title
     lookup
+  - The session a clear abandons is retitled from the conversation's opening
+    user message, so it stays recognizable in the session browser instead of
+    keeping the =PROJECT--TIMESTAMP--emacs= placeholder label
 
 * Version 0.9.10 (2026-12-27)
 

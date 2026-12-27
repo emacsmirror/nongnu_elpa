@@ -2686,6 +2686,67 @@ and REJECT; RESOLVE receives the result, REJECT the error message.")
 CLIENT, SESSION-ID, and RESOLVE; RESOLVE receives the record, whose `title'
 is applied.  Its rejections are dropped: a background read never errors.")
 
+(defvar hermes-chat--store-session-title-function nil
+  "Function storing a session title over REST, or nil for a direct PATCH.
+`hermes-sessions' registers its REST setter here, keeping this file free of
+an upward dependency.  It receives CLIENT, SESSION-ID, and TITLE and returns
+a promise.  Clearing uses it to retitle the session it abandons after the
+chat has released its socket.")
+
+(defun hermes-chat--opening-user-message ()
+  "Return this chat's first non-empty user message text, or nil."
+  (cl-loop for entry in (hermes-chat--entries)
+           for content = (plist-get entry :content)
+           when (and (eq (plist-get entry :role) 'user)
+                     (stringp content)
+                     (not (string-empty-p (string-trim content))))
+           return content))
+
+(defun hermes-chat--placeholder-session-title-p (title)
+  "Return non-nil when TITLE is this project's Emacs placeholder label."
+  (and (stringp title)
+       (let ((label (hermes-session-title-chat-display title)))
+         (and (not (equal label title))
+              (member label
+                      (list (hermes-session-title-project-label
+                             hermes-chat-dashboard-session-title)
+                            hermes-chat-dashboard-session-title))))))
+
+(defun hermes-chat--abandoned-session-title ()
+  "Return the canonical title for the session this chat is about to clear.
+Return nil when there is no live session, the user pinned a title, the stored
+title is already meaningful, or the transcript has no user message."
+  (when (and hermes-chat--dashboard-client
+             hermes-chat--dashboard-active-session-id
+             (not hermes-chat--title-manual-p)
+             (or (null hermes-chat--title)
+                 (hermes-chat--placeholder-session-title-p
+                  hermes-chat--title)))
+    (when-let* ((label (hermes-session-title-derived-label
+                        (hermes-chat--opening-user-message))))
+      (hermes-session-title-canonicalize label hermes-chat--title))))
+
+(defun hermes-chat--retitle-abandoned-session ()
+  "Give the session about to be cleared a transcript-derived title.
+Best effort: the request finishes over REST after the chat releases its
+socket, and a failure never blocks the clear."
+  (when-let* ((title (hermes-chat--abandoned-session-title))
+              (client hermes-chat--dashboard-client)
+              (session hermes-chat--dashboard-active-session-id))
+    (condition-case nil
+        (let ((hermes-dashboard-transport--api-dispatch-guard nil)
+              (promise
+               (if hermes-chat--store-session-title-function
+                   (funcall hermes-chat--store-session-title-function
+                            client session title)
+                 (hermes-dashboard-transport-api-request-async
+                  "PATCH"
+                  (concat "/api/sessions/" (url-hexify-string session))
+                  :client client
+                  :body `((title . ,title))))))
+          (hermes--promise-then promise #'ignore #'ignore))
+      (error nil))))
+
 (defun hermes-chat--push-session-title (title)
   "Push TITLE to the server when a session is attached.
 With no live session, keep the title as local session metadata."

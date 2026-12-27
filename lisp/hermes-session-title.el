@@ -28,11 +28,15 @@
 
 ;;; Code:
 
+(require 'cl-lib)
 (require 'project)
 (require 'subr-x)
 
 (defconst hermes-session-title--limit 100
   "Maximum dashboard session-title length.")
+
+(defconst hermes-session-title-derived-limit 48
+  "Maximum length of a label derived from an opening message.")
 
 (defconst hermes-session-title--regexp
   (concat "\\`\\(.+\\)--"
@@ -62,6 +66,29 @@ TIME, defaulting to `current-time'.  Clamp LABEL to the dashboard title limit."
            (bounded-label (substring label 0 (min (length label)
                                                    max-label-length))))
       (concat bounded-label suffix))))
+
+(defun hermes-session-title-derived-label (message)
+  "Return a concise session label derived from MESSAGE, or nil.
+MESSAGE contributes its first non-empty line with whitespace collapsed and
+cut at a word boundary to `hermes-session-title-derived-limit' characters,
+mirroring the gateway's instant title for an untitled session."
+  (when (stringp message)
+    (let ((line (cl-loop for raw in (split-string message "\n")
+                         for trimmed = (string-trim raw)
+                         unless (string-empty-p trimmed)
+                         return (string-join (split-string trimmed) " "))))
+      (when (and line (not (string-empty-p line)))
+        (if (<= (length line) hermes-session-title-derived-limit)
+            line
+          (let* ((cut (substring line 0 hermes-session-title-derived-limit))
+                 (space (cl-position ?\s cut :from-end t))
+                 (head (if (and space
+                                (> space
+                                   (/ hermes-session-title-derived-limit 2)))
+                           (substring cut 0 space)
+                         cut)))
+            (concat (replace-regexp-in-string "[ ,.;:—-]+\\'" "" head)
+                    "…")))))))
 
 (defun hermes-session-title-project-label (&optional fallback)
   "Return current project basename, FALLBACK, or `Hermes Chat'."
