@@ -1067,6 +1067,9 @@ Do nothing if any of the VARIABLEs is already buffer-local.
 				       "\\|^"
 				       (regexp-quote (concat comment-start))
 				       ebuild-mode-tag-line-regexp)))
+	 ((derived-mode-p 'emacs-lisp-mode)
+	  ;; Indent with spaces because conventions for tab-width vary
+	  (ebuild-repo-mode-set-local 'indent-tabs-mode nil))
 	 ((derived-mode-p 'nxml-mode)
 	  (let* ((tabs (if ebuild-mode-xml-detect-indent
 			   (ebuild-mode-xml-detect-indent)

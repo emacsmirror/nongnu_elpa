@@ -1,3 +1,8 @@
+2026-12-27  Ulrich Müller  <ulm@gentoo.org>
+
+	* ebuild-mode.el (ebuild-repo-mode): Indent Elisp with spaces
+	rather than tabs.
+
 2026-12-23  Ulrich Müller  <ulm@gentoo.org>
 
 	* Version 1.91 released.
