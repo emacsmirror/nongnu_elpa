@@ -2691,6 +2691,21 @@ DEL still keeps its global deleting meaning there."
        (should (equal (plist-get params :reasoning-effort) "high"))
        (should (eq (plist-get params :fast) t))))))
 
+(ert-deftest hermes-chat-clear-mints-fresh-session-title ()
+  "Clearing a chat forgets the old title so the next create starts fresh.
+The Hermes 1.x gateway resolves a titled `session.create' to an existing
+session with that title, so a kept title resumed the cleared session."
+  (hermes-test-with-chat-buffer
+   (setq hermes-chat--title "emacs-hermes--20260102T030405.123456Z--emacs"
+         hermes-chat--title-manual-p t)
+   (let ((cleared hermes-chat--title))
+     (hermes-chat--reset-transcript)
+     (should-not hermes-chat--title)
+     (should-not hermes-chat--title-manual-p)
+     (let ((title (plist-get (hermes-chat--dashboard-create-params) :title)))
+       (should (stringp title))
+       (should-not (equal title cleared))))))
+
 (ert-deftest hermes-chat-new-buffer-while-pending ()
   (let (original new)
     (hermes-test-with-chat-buffer

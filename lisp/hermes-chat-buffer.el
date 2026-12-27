@@ -51,6 +51,9 @@
 (defvar hermes-instance)
 (defvar hermes-instances)
 (defvar hermes-chat--profile)
+;; Owned by `hermes-chat-dashboard'; declared here for the byte-compiler.
+(defvar hermes-chat--title)
+(defvar hermes-chat--title-manual-p)
 
 (defmacro hermes-chat--in-buffer (buffer &rest body)
   "Evaluate BODY in BUFFER when it is live, else do nothing.
@@ -984,6 +987,11 @@ chat.  Hidden buffers wait until displayed; changing mode removes the hook."
           hermes-chat--ansi-fragments (make-hash-table :test #'equal)
           hermes-chat--unknown-event-detail-cache nil
           hermes-chat--session-id nil
+          ;; A titled `session.create' is create-if-missing on the Hermes 1.x
+          ;; gateway: keeping the old title would resolve back to the cleared
+          ;; session instead of minting a fresh one.
+          hermes-chat--title nil
+          hermes-chat--title-manual-p nil
           hermes-chat--ewoc (ewoc-create #'hermes-chat--print-entry
                                          nil
                                          (concat "\n" (hermes-chat--separator) "\n")

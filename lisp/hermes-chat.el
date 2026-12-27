@@ -1841,7 +1841,8 @@ for that."
 (defun hermes-chat--reset-transcript ()
   "Tear down the live session and re-initialize this chat buffer empty.
 Stops any live dashboard client, clears the EWOC transcript and header, and
-forgets both the live and durable session ids so the next send starts fresh."
+forgets both the live and durable session ids and the session title so the
+next send starts fresh."
   (let* ((active-sink
           (and (eq (car hermes-chat--reset-clarify-owner-sink)
                    (current-buffer))
