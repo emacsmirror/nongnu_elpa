@@ -163,31 +163,12 @@ standard dashboard port:
     port: 9119
 #+end_src
 
-Run the gateway under a systemd user service so it keeps running
-independently of Emacs (the working directory and =HERMES_HOME= select the
-same home that holds the config):
-
-#+begin_src ini
-  [Unit]
-  Description=Hermes Agent Gateway - Messaging Platform Integration
-  After=network-online.target
-  Wants=network-online.target
-
-  [Service]
-  Type=simple
-  ExecStart=/home/USER/.local/bin/hermes gateway run
-  WorkingDirectory=/home/USER/.hermes
-  Environment="HERMES_HOME=/home/USER/.hermes"
-  Restart=always
-  RestartSec=5
-
-  [Install]
-  WantedBy=default.target
-#+end_src
+Then, build the webapp and activate the gateway
 
 #+begin_src sh
-  systemctl --user enable --now hermes-gateway.service
-  ss -ltn | grep 127.0.0.1:9119
+  hermes webapp
+  hermes gateway install
+  hermes gateway start
 #+end_src
 
 Emacs then attaches to =http://127.0.0.1:9119= with the default =remote=
