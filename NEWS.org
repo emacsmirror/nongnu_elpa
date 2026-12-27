@@ -1,6 +1,6 @@
 #+title: emacs-hermes Changelog
 
-* Version 0.9.10 (unreleased)
+* Version 0.9.10 (2026-12-27)
 
   - bugfix: The =Resume session= prompt shows canonical Emacs-Hermes sessions
     by their concise label instead of the stored
