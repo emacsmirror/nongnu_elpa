@@ -1,6 +1,6 @@
 #+title: emacs-hermes Changelog
 
-* Version 0.9.12 (unreleased)
+* Version 0.9.12 (2026-12-28)
 
   - bugfix: Interrupting and steering a run (=C-c C-c=, =C-c C-i= or
     =C-c C-s=) sends the session's current execution generation, so the
