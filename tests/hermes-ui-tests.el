@@ -195,9 +195,11 @@
   (should (eq (keymap-lookup hermes-dashboard-mode-map "g") #'hermes-dashboard-refresh))
   (should (eq (keymap-lookup hermes-dashboard-mode-map "n") #'hermes-dashboard-next))
   (should (eq (keymap-lookup hermes-dashboard-mode-map "p") #'hermes-dashboard-previous))
-  (should-not (keymap-lookup hermes-dashboard-mode-map "TAB"))
-  (should-not (keymap-lookup hermes-dashboard-mode-map "S-TAB"))
-  (should-not (keymap-lookup hermes-dashboard-mode-map "<backtab>"))
+  (should (eq (keymap-lookup hermes-dashboard-mode-map "TAB") #'hermes-dashboard-next))
+  (should (eq (keymap-lookup hermes-dashboard-mode-map "S-TAB")
+              #'hermes-dashboard-previous))
+  (should (eq (keymap-lookup hermes-dashboard-mode-map "<backtab>")
+              #'hermes-dashboard-previous))
   (should (eq (keymap-lookup hermes-dashboard-mode-map "k")
               #'hermes-dashboard-kill-chat))
   (should (eq (keymap-lookup hermes-dashboard-mode-map "RET") #'hermes-dashboard-open))
@@ -460,8 +462,8 @@
         (hermes-dashboard-kill-chat))
       (should-not (buffer-live-p chat-buffer))))))
 
-(ert-deftest hermes-dashboard-n-p-keys-navigate-the-card-list ()
-  "n and p reach every card in display order and back."
+(ert-deftest hermes-dashboard-tab-keys-navigate-the-card-list ()
+  "TAB and shift-TAB reach every card in display order and back."
   (save-window-excursion
     (hermes-test-with-dashboard-buffer
      (switch-to-buffer (current-buffer))
@@ -471,9 +473,12 @@
             (second (ewoc-nth ewoc 1)))
        (should second)
        (goto-char (ewoc-location first))
-       (execute-kbd-macro (kbd "n"))
+       (execute-kbd-macro (kbd "TAB"))
        (should (eq (ewoc-locate ewoc) second))
-       (execute-kbd-macro (kbd "p"))
+       (execute-kbd-macro (kbd "<backtab>"))
+       (should (eq (ewoc-locate ewoc) first))
+       (execute-kbd-macro (kbd "TAB"))
+       (execute-kbd-macro (kbd "S-TAB"))
        (should (eq (ewoc-locate ewoc) first))))))
 
 (ert-deftest hermes-dashboard-status-helpers-classify-parity-states ()
