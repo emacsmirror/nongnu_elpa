@@ -1,6 +1,6 @@
 #+title: emacs-hermes Changelog
 
-* Version 0.9.11 (unreleased)
+* Version 0.9.11 (2026-12-28)
 
   - bugfix: Clearing a chat (=C-c C-k= or =/clear=) forgets the old session
     title, so the next message creates a fresh session instead of resuming
