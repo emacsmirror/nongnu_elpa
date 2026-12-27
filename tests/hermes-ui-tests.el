@@ -179,6 +179,25 @@
         (when-let* ((buffer (get-buffer hermes-dashboard-buffer-name)))
           (kill-buffer buffer))))))
 
+(ert-deftest hermes-dashboard-open-places-point-on-first-chat-card ()
+  "Switching to the dashboard selects the first chat card, when there is one."
+  (let (chat-buffer)
+    (hermes-test-with-chat-buffer
+     (setq chat-buffer (current-buffer))
+     (let ((hermes-dashboard-buffer-name (hermes-test--dashboard-buffer-name)))
+       (unwind-protect
+           (progn
+             (hermes)
+             (should (eq major-mode 'hermes-dashboard-mode))
+             (let ((data (ewoc-data (hermes-dashboard--node-at-point))))
+               (should (eq (plist-get data :kind) 'chat))
+               (should (eq (plist-get data :buffer) chat-buffer)))
+             (kill-buffer chat-buffer)
+             (hermes)
+             (should (= (point) (point-max))))
+         (when-let* ((buffer (get-buffer hermes-dashboard-buffer-name)))
+           (kill-buffer buffer)))))))
+
 (ert-deftest hermes-dashboard-chat-action-is-keymap-popup-binding ()
   (should (eq (keymap-lookup hermes-dashboard-mode-map "c") #'hermes-chat))
   (should (eq (keymap-lookup hermes-dashboard-mode-map "r")

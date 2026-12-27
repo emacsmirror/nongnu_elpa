@@ -1,5 +1,10 @@
 #+title: emacs-hermes Changelog
 
+* Version 0.9.9 (unreleased)
+
+  - Switching to the dashboard places the cursor on the first chat card in
+    the list; with no chats open it lands at the bottom of the buffer
+
 * Version 0.9.8 (2026-12-27)
 
   - =hermes-dashboard-transport-start-mode= now defaults to =remote=, so
