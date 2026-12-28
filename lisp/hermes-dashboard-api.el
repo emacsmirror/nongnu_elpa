@@ -713,16 +713,17 @@ file through Emacs's built-in EPG support."
 (defcustom hermes-dashboard-transport-token-store-directory
   (expand-file-name
    "hermes-emacs/dashboard-tokens"
-   (or (let ((xdg (getenv "XDG_DATA_HOME")))
+   (or (let ((xdg (getenv "XDG_CACHE_HOME")))
          (and (stringp xdg)
               (not (string-empty-p (string-trim xdg)))
               (expand-file-name (string-trim xdg))))
-       "~/.local/share"))
+       "~/.cache"))
   "Directory holding GPG-encrypted dashboard session tokens.
-Each dashboard endpoint has its own `.gpg' file named after the endpoint
-URL and a digest of that URL.  An interactively prompted token is saved
-there with Emacs's built-in EPG support and read back on later sessions
-instead of prompting again."
+Defaults to `hermes-emacs/dashboard-tokens' under `XDG_CACHE_HOME' or
+`~/.cache'.  Each dashboard endpoint has its own `.gpg' file named after
+the endpoint URL and a digest of that URL.  An interactively prompted
+token is saved there with Emacs's built-in EPG support and read back on
+later sessions instead of prompting again."
   :type 'directory
   :group 'hermes-dashboard-transport)
 
