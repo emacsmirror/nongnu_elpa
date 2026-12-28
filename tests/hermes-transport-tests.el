@@ -212,6 +212,9 @@
   (let* ((home (make-temp-file "hermes-webapp-home-" t))
          (token (concat "prompt" (make-string 37 ?p)))
          (prompts 0)
+         (saved nil)
+         (hermes-dashboard-transport--prompted-token-memory
+          (make-hash-table :test #'equal))
          (process-environment (list (concat "HOME=" home)))
          (url-proxy-services nil)
          (noninteractive nil))
@@ -231,7 +234,14 @@
                     (cl-incf prompts)
                     token)))
              (cl-letf (((symbol-function 'auth-source-search)
-                        (lambda (&rest _) nil)))
+                        (lambda (&rest _) nil))
+                       ((symbol-function
+                         'hermes-dashboard-transport--token-store-read)
+                        (lambda (_url) nil))
+                       ((symbol-function
+                         'hermes-dashboard-transport--token-store-save)
+                        (lambda (_url saved-token)
+                          (setq saved saved-token))))
                (dolist (call '(1 2))
                  (let ((promise (hermes-dashboard-transport--remote-token-auth-async
                                  nil nil base)))
@@ -243,8 +253,122 @@
                      (should (eq (hermes--promise-state promise) 'resolved))
                      (should (equal (plist-get (hermes--promise-value promise) :token)
                                     token)))))
-               (should (= prompts 1))))))
+               (should (= prompts 1))
+               (should (equal saved token))))))
       (delete-directory home t))))
+
+(ert-deftest hermes-transport-token-store-file-per-endpoint ()
+  "Each dashboard endpoint maps to a unique encrypted token store file."
+  (let ((hermes-dashboard-transport-token-store-directory
+         "/tmp/hermes-token-store"))
+    (let ((a (hermes-dashboard-transport--token-store-file
+              "http://127.0.0.1:9119"))
+          (b (hermes-dashboard-transport--token-store-file
+              "http://127.0.0.1:9120"))
+          (c (hermes-dashboard-transport--token-store-file
+              "https://dashboard.example.org:9119"))
+          (d (hermes-dashboard-transport--token-store-file
+              "https://dashboard.example.org:9119/sub")))
+      (should (string-suffix-p ".gpg" a))
+      (should-not (equal a b))
+      (should-not (equal a c))
+      (should-not (equal a d))
+      (should-not (equal c d))
+      (should (equal a
+                     (hermes-dashboard-transport--token-store-file
+                      "http://127.0.0.1:9119/"))))))
+
+(defun hermes-test--with-temp-gnupg (fn)
+  "Call FN with a temporary home and GNUPGHOME holding one test key."
+  (let* ((home (make-temp-file "hermes-token-store-" t))
+         (gnupghome (expand-file-name "gnupg" home))
+         (process-environment
+          (append (list (concat "GNUPGHOME=" gnupghome)
+                        (concat "HOME=" home))
+                  process-environment)))
+    (unwind-protect
+        (progn
+          (make-directory gnupghome t)
+          (set-file-modes gnupghome #o700)
+          (should (zerop (call-process
+                          "gpg" nil nil nil "--batch" "--passphrase" ""
+                          "--quick-gen-key"
+                          "Hermes Test <hermes-test@example.invalid>"
+                          "default" "default" "1d")))
+          (funcall fn home))
+      (when (executable-find "gpgconf")
+        (call-process "gpgconf" nil nil nil "--homedir" gnupghome
+                      "--kill" "all"))
+      (delete-directory home t))))
+
+(ert-deftest hermes-transport-token-store-gpg-roundtrip ()
+  "Save a prompted token in an endpoint's GPG file and read it back."
+  (skip-unless (executable-find "gpg"))
+  (hermes-test--with-temp-gnupg
+   (lambda (home)
+     (let* ((store (expand-file-name "tokens" home))
+            (hermes-dashboard-transport-token-store-directory store)
+            (base "http://127.0.0.1:9119")
+            (token (concat "stored" (make-string 37 ?s)))
+            (prompts 0)
+            (hermes-dashboard-transport--prompted-token-memory
+             (make-hash-table :test #'equal))
+            (hermes-dashboard-transport-token-prompt-function
+             (lambda (_prompt) (cl-incf prompts) token))
+            (noninteractive nil))
+       (should (equal (hermes-dashboard-transport--prompted-session-token
+                       base)
+                      token))
+       (should (= prompts 1))
+       (let ((file (hermes-dashboard-transport--token-store-file base)))
+         (should (file-exists-p file))
+         (should (equal (file-modes file) #o600))
+         (should (equal (file-modes store) #o700))
+         (should-not
+          (string-match-p
+           (regexp-quote token)
+           (let ((file-name-handler-alist nil))
+             (with-temp-buffer
+               (insert-file-contents file)
+               (buffer-string))))))
+       ;; Fresh process memory reads the stored token without prompting.
+       (let ((hermes-dashboard-transport--prompted-token-memory
+              (make-hash-table :test #'equal))
+             (hermes-dashboard-transport-token-prompt-function
+              (lambda (_prompt) (error "Unexpected token prompt"))))
+         (should (equal (hermes-dashboard-transport--prompted-session-token
+                         base)
+                        token)))))))
+
+(ert-deftest hermes-transport-token-store-invalid-reprompts ()
+  "An invalid token store file is ignored, prompted again, and replaced."
+  (skip-unless (executable-find "gpg"))
+  (hermes-test--with-temp-gnupg
+   (lambda (home)
+     (let* ((store (expand-file-name "tokens" home))
+            (hermes-dashboard-transport-token-store-directory store)
+            (base "http://127.0.0.1:9119")
+            (token (concat "replaced" (make-string 35 ?r)))
+            (prompts 0)
+            (hermes-dashboard-transport--prompted-token-memory
+             (make-hash-table :test #'equal))
+            (hermes-dashboard-transport-token-prompt-function
+             (lambda (_prompt) (cl-incf prompts) token))
+            (noninteractive nil)
+            (file (hermes-dashboard-transport--token-store-file base)))
+       (make-directory store t)
+       (let ((file-name-handler-alist nil))
+         (with-temp-file file
+           (insert "not a valid encrypted token\n")))
+       (should-not (hermes-dashboard-transport--token-store-read base))
+       (should (equal (hermes-dashboard-transport--prompted-session-token
+                       base)
+                      token))
+       (should (= prompts 1))
+       (let ((hermes-dashboard-transport--prompted-token-memory
+              (make-hash-table :test #'equal)))
+         (should (equal (hermes-dashboard-transport--token-store-read base)
+                        token)))))))
 
 (defun hermes-test--discovery-cache-lifetime (inside-call)
   "Check bootstrap disk isolation when delivery is INSIDE-CALL or deferred."

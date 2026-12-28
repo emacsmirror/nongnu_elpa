@@ -36,6 +36,7 @@
 ;;; Code:
 
 (require 'cl-lib)
+(require 'epg)
 (require 'json)
 (require 'seq)
 (require 'subr-x)
@@ -704,8 +705,33 @@ Return a promise of the response plist.  CANCEL-SETTER owns cancellation."
   "Function used to read an explicit dashboard session token.
 Called with one prompt string when loopback discovery cannot read the token
 from the dashboard HTML or the local Webapp credential file.  The token is
-kept only in memory for this Emacs process."
+kept in process memory and saved to the endpoint's encrypted token store
+file through Emacs's built-in EPG support."
   :type 'function
+  :group 'hermes-dashboard-transport)
+
+(defcustom hermes-dashboard-transport-token-store-directory
+  (expand-file-name
+   "hermes-emacs/dashboard-tokens"
+   (or (let ((xdg (getenv "XDG_DATA_HOME")))
+         (and (stringp xdg)
+              (not (string-empty-p (string-trim xdg)))
+              (expand-file-name (string-trim xdg))))
+       "~/.local/share"))
+  "Directory holding GPG-encrypted dashboard session tokens.
+Each dashboard endpoint has its own `.gpg' file named after the endpoint
+URL and a digest of that URL.  An interactively prompted token is saved
+there with Emacs's built-in EPG support and read back on later sessions
+instead of prompting again."
+  :type 'directory
+  :group 'hermes-dashboard-transport)
+
+(defcustom hermes-dashboard-transport-token-gpg-recipient nil
+  "GPG key used to encrypt stored dashboard session tokens.
+A key ID, fingerprint, or user ID passed to `epg-list-keys'.  When nil,
+every encrypt-capable secret key in the local GnuPG keyring is used."
+  :type '(choice (const :tag "All secret keys" nil)
+                 (string :tag "GPG key ID or user ID"))
   :group 'hermes-dashboard-transport)
 
 (defcustom hermes-dashboard-transport-remote-auth-method 'auto
@@ -2525,13 +2551,122 @@ its Hermes home (`HERMES_HOME' or the default `~/.hermes')."
   (make-hash-table :test #'equal)
   "Process-local prompted session tokens keyed by normalized base URL.")
 
+(defconst hermes-dashboard-transport--token-regexp
+  "\\`[A-Za-z0-9_-]\\{1,512\\}\\'"
+  "Regexp matching a valid dashboard session token.")
+
+(defun hermes-dashboard-transport--token-valid-p (token)
+  "Return non-nil when TOKEN is a syntactically valid dashboard token."
+  (and (stringp token)
+       (string-match-p hermes-dashboard-transport--token-regexp token)))
+
+(defun hermes-dashboard-transport--token-store-file (base-url)
+  "Return the encrypted token store file for dashboard BASE-URL.
+The normalized endpoint URL is slugged for readability and suffixed with
+the first 16 hex digits of its SHA-256 digest, so every dashboard endpoint
+maps to a unique file."
+  (let* ((url (or (hermes-dashboard-transport--normalize-base-url base-url)
+                  (user-error "Dashboard endpoint URL is required")))
+         (slug (replace-regexp-in-string
+                "[^A-Za-z0-9.-]+" "-"
+                (replace-regexp-in-string
+                 "\\`[A-Za-z][A-Za-z0-9+.-]*://" "" url)))
+         (slug (if (> (length slug) 48) (substring slug 0 48) slug))
+         (digest (secure-hash 'sha256 url)))
+    (expand-file-name
+     (format "dashboard-token-%s-%s.gpg"
+             (if (string-empty-p slug) "endpoint" slug)
+             (substring digest 0 16))
+     hermes-dashboard-transport-token-store-directory)))
+
+(defun hermes-dashboard-transport--token-store-recipients (context)
+  "Return encrypt-capable EPG keys for CONTEXT.
+Use `hermes-dashboard-transport-token-gpg-recipient' when set, otherwise
+every encrypt-capable secret key in the local keyring."
+  (let* ((name hermes-dashboard-transport-token-gpg-recipient)
+         (keys (if (and (stringp name)
+                        (not (string-empty-p (string-trim name))))
+                   (epg-list-keys context (string-trim name))
+                 (epg-list-keys context nil t)))
+         (keys (cl-remove-if-not
+                (lambda (key)
+                  (cl-some
+                   (lambda (sub-key)
+                     (memq 'encrypt
+                           (epg-sub-key-capability sub-key)))
+                   (epg-key-sub-key-list key)))
+                keys)))
+    (unless keys
+      (user-error
+       (concat "No encrypt-capable GPG key for the Hermes dashboard"
+               " token store; set"
+               " `hermes-dashboard-transport-token-gpg-recipient'")))
+    keys))
+
+(defun hermes-dashboard-transport--token-store-save (base-url token)
+  "Encrypt TOKEN and write it to BASE-URL's token store file.
+Return the written file name.  The ciphertext is ASCII armored and replaces
+the endpoint's file atomically with owner-only permissions."
+  (let* ((file (hermes-dashboard-transport--token-store-file base-url))
+         (directory (file-name-directory file))
+         (context (epg-make-context 'OpenPGP t))
+         (recipients
+          (hermes-dashboard-transport--token-store-recipients context))
+         (cipher (epg-encrypt-string context (concat token "\n") recipients)))
+    (unless (file-directory-p directory)
+      (make-directory directory t)
+      (set-file-modes directory #o700))
+    ;; `epa-file' registers a file-name handler for .gpg paths that prompts
+    ;; and waits in batch; write and rename the ciphertext without it.
+    (let ((file-name-handler-alist nil)
+          (coding-system-for-write 'utf-8-unix)
+          (temp-file (make-temp-file
+                      (expand-file-name ".dashboard-token-" directory)
+                      nil ".tmp")))
+      (unwind-protect
+          (progn
+            (write-region cipher nil temp-file nil 'quiet)
+            (set-file-modes temp-file #o600)
+            (rename-file temp-file file t))
+        (when (file-exists-p temp-file)
+          (delete-file temp-file))))
+    file))
+
+(defun hermes-dashboard-transport--token-store-read (base-url)
+  "Return the stored dashboard token for BASE-URL, or nil.
+Missing, unreadable, undecryptable, or malformed files yield nil."
+  (let ((file (hermes-dashboard-transport--token-store-file base-url)))
+    (when (and (file-regular-p file)
+               (not (file-symlink-p file)))
+      (condition-case nil
+          (let* ((cipher
+                  (let ((file-name-handler-alist nil))
+                    (with-temp-buffer
+                      (set-buffer-multibyte nil)
+                      (insert-file-contents-literally file)
+                      (buffer-string))))
+                 (context (epg-make-context 'OpenPGP))
+                 (token (string-trim
+                         (or (epg-decrypt-string context cipher) ""))))
+            (and (hermes-dashboard-transport--token-valid-p token)
+                 token))
+        (error nil)))))
+
 (defun hermes-dashboard-transport--prompted-session-token (base-url)
-  "Return a cached or explicitly prompted session token for BASE-URL, or nil.
-Prompt only in interactive sessions; the token is kept in process memory,
-never written to disk or auth-source."
+  "Return a session token for BASE-URL from memory, store, or prompt.
+Check process memory first, then the endpoint's `.gpg' file under
+`hermes-dashboard-transport-token-store-directory'.  When the file is
+missing, unreadable, or holds an invalid token, prompt interactively and
+save the answer into the encrypted store through Emacs's built-in EPG
+support; the token is also kept in process memory."
   (let ((key (or (hermes-dashboard-transport--normalize-base-url base-url)
                  base-url)))
     (or (gethash key hermes-dashboard-transport--prompted-token-memory)
+        (when-let* ((stored
+                     (hermes-dashboard-transport--token-store-read key)))
+          (puthash key stored
+                   hermes-dashboard-transport--prompted-token-memory)
+          stored)
         (when (and (not noninteractive)
                    (functionp hermes-dashboard-transport-token-prompt-function))
           (let ((input
@@ -2544,11 +2679,16 @@ never written to disk or auth-source."
               (let ((token (string-trim input)))
                 (cond
                  ((string-empty-p token) nil)
-                 ((not (string-match-p "\\`[A-Za-z0-9_-]\\{1,512\\}\\'" token))
+                 ((not (hermes-dashboard-transport--token-valid-p token))
                   (user-error "Dashboard supplied an invalid session token"))
                  (t
                   (puthash key token
                            hermes-dashboard-transport--prompted-token-memory)
+                  (condition-case err
+                      (hermes-dashboard-transport--token-store-save key token)
+                    (error
+                     (message "Could not save Hermes dashboard token: %s"
+                              (error-message-string err))))
                   token)))))))))
 
 (defun hermes-dashboard-transport--webapp-token (status)

@@ -1,5 +1,14 @@
 #+title: emacs-hermes Changelog
 
+* Version 0.9.13 (unreleased)
+
+  - An interactively prompted dashboard session token is saved to a
+    GPG-encrypted per-endpoint file under
+    =hermes-dashboard-transport-token-store-directory= through Emacs's
+    built-in EPG support, and later sessions read it back instead of
+    prompting again; a missing, undecryptable, or invalid store file
+    prompts for the token again
+
 * Version 0.9.12 (2026-12-28)
 
   - bugfix: Interrupting and steering a run (=C-c C-c=, =C-c C-i= or
