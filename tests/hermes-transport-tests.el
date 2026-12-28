@@ -311,7 +311,6 @@
    (lambda (home)
      (let* ((store (expand-file-name "tokens" home))
             (hermes-dashboard-transport-token-store-directory store)
-            (base "http://127.0.0.1:9119")
             (token (concat "stored" (make-string 37 ?s)))
             (prompts 0)
             (hermes-dashboard-transport--prompted-token-memory
@@ -319,29 +318,51 @@
             (hermes-dashboard-transport-token-prompt-function
              (lambda (_prompt) (cl-incf prompts) token))
             (noninteractive nil))
-       (should (equal (hermes-dashboard-transport--prompted-session-token
-                       base)
-                      token))
-       (should (= prompts 1))
-       (let ((file (hermes-dashboard-transport--token-store-file base)))
-         (should (file-exists-p file))
-         (should (equal (file-modes file) #o600))
-         (should (equal (file-modes store) #o700))
-         (should-not
-          (string-match-p
-           (regexp-quote token)
-           (let ((file-name-handler-alist nil))
-             (with-temp-buffer
-               (insert-file-contents file)
-               (buffer-string))))))
-       ;; Fresh process memory reads the stored token without prompting.
-       (let ((hermes-dashboard-transport--prompted-token-memory
-              (make-hash-table :test #'equal))
-             (hermes-dashboard-transport-token-prompt-function
-              (lambda (_prompt) (error "Unexpected token prompt"))))
-         (should (equal (hermes-dashboard-transport--prompted-session-token
-                         base)
-                        token)))))))
+       (hermes-test--with-http-server
+        (lambda (peer request)
+          (if (string-prefix-p "GET /api/profiles " request)
+              (hermes-test--http-reply
+               peer
+               (if (string-match-p
+                    (concat "X-Hermes-Session-Token: " token "\r")
+                    request)
+                   200 401)
+               "{}")
+            (hermes-test--http-reply peer 404 "{}")))
+        (lambda (base)
+          (let ((promise
+                 (hermes-dashboard-transport--prompted-session-token-async
+                  base nil nil)))
+            (hermes-test--http-wait
+             (lambda ()
+               (not (eq (hermes--promise-state promise) 'pending))))
+            (should (eq (hermes--promise-state promise) 'resolved))
+            (should (equal (hermes--promise-value promise) token)))
+          (should (= prompts 1))
+          (let ((file (hermes-dashboard-transport--token-store-file base)))
+            (should (file-exists-p file))
+            (should (equal (file-modes file) #o600))
+            (should (equal (file-modes store) #o700))
+            (should-not
+             (string-match-p
+              (regexp-quote token)
+              (let ((file-name-handler-alist nil))
+                (with-temp-buffer
+                  (insert-file-contents file)
+                  (buffer-string))))))
+          ;; Fresh process memory validates the stored token and reuses it.
+          (let ((hermes-dashboard-transport--prompted-token-memory
+                 (make-hash-table :test #'equal))
+                (hermes-dashboard-transport-token-prompt-function
+                 (lambda (_prompt) (error "Unexpected token prompt"))))
+            (let ((promise
+                   (hermes-dashboard-transport--prompted-session-token-async
+                    base nil nil)))
+              (hermes-test--http-wait
+               (lambda ()
+                 (not (eq (hermes--promise-state promise) 'pending))))
+              (should (eq (hermes--promise-state promise) 'resolved))
+              (should (equal (hermes--promise-value promise) token))))))))))
 
 (ert-deftest hermes-transport-token-store-without-gpg ()
   "Without GnuPG, prompted tokens stay in memory and write no store file."
@@ -364,13 +385,17 @@
           (should-error (hermes-dashboard-transport--token-store-save
                          base token)
                         :type 'user-error)
-          (should (equal (hermes-dashboard-transport--prompted-session-token
-                          base)
-                         token))
+          (let ((promise
+                 (hermes-dashboard-transport--prompted-session-token-async
+                  base nil nil)))
+            (should (eq (hermes--promise-state promise) 'resolved))
+            (should (equal (hermes--promise-value promise) token)))
           (should (= prompts 1))
-          (should (equal (hermes-dashboard-transport--prompted-session-token
-                          base)
-                         token))
+          (let ((promise
+                 (hermes-dashboard-transport--prompted-session-token-async
+                  base nil nil)))
+            (should (eq (hermes--promise-state promise) 'resolved))
+            (should (equal (hermes--promise-value promise) token)))
           (should (= prompts 1))
           (should-not (directory-files store nil "[^.]")))
       (delete-directory store t))))
@@ -396,14 +421,68 @@
          (with-temp-file file
            (insert "not a valid encrypted token\n")))
        (should-not (hermes-dashboard-transport--token-store-read base))
-       (should (equal (hermes-dashboard-transport--prompted-session-token
-                       base)
-                      token))
+       (let ((promise
+              (hermes-dashboard-transport--prompted-session-token-async
+               base nil nil)))
+         (hermes-test--http-wait
+          (lambda () (not (eq (hermes--promise-state promise) 'pending))))
+         (should (eq (hermes--promise-state promise) 'resolved))
+         (should (equal (hermes--promise-value promise) token)))
        (should (= prompts 1))
        (let ((hermes-dashboard-transport--prompted-token-memory
               (make-hash-table :test #'equal)))
          (should (equal (hermes-dashboard-transport--token-store-read base)
                         token)))))))
+
+(ert-deftest hermes-transport-token-store-stale-token-reprompts ()
+  "A stored token rejected by the server prompts again and is replaced."
+  (skip-unless (executable-find "gpg"))
+  (hermes-test--with-temp-gnupg
+   (lambda (home)
+     (let* ((store (expand-file-name "tokens" home))
+            (hermes-dashboard-transport-token-store-directory store)
+            (old-token (concat "stale" (make-string 38 ?o)))
+            (token (concat "fresh" (make-string 38 ?f)))
+            (prompts 0)
+            (requests nil)
+            (hermes-dashboard-transport--prompted-token-memory
+             (make-hash-table :test #'equal))
+            (hermes-dashboard-transport-token-prompt-function
+             (lambda (_prompt) (cl-incf prompts) token))
+            (noninteractive nil))
+       (hermes-test--with-http-server
+        (lambda (peer request)
+          (push request requests)
+          (if (string-prefix-p "GET /api/profiles " request)
+              (hermes-test--http-reply
+               peer
+               (if (string-match-p
+                    (concat "X-Hermes-Session-Token: " token "\r")
+                    request)
+                   200 401)
+               "{}")
+            (hermes-test--http-reply peer 404 "{}")))
+        (lambda (base)
+          (should (hermes-dashboard-transport--token-store-save
+                   base old-token))
+          (let ((promise
+                 (hermes-dashboard-transport--prompted-session-token-async
+                  base nil nil)))
+            (hermes-test--http-wait
+             (lambda ()
+               (not (eq (hermes--promise-state promise) 'pending))))
+            (should (eq (hermes--promise-state promise) 'resolved))
+            (should (equal (hermes--promise-value promise) token)))
+          (should (= prompts 1))
+          (should (cl-some
+                   (lambda (request)
+                     (string-match-p
+                      (concat "X-Hermes-Session-Token: "
+                              (regexp-quote old-token) "\r")
+                      request))
+                   requests))
+          (should (equal (hermes-dashboard-transport--token-store-read base)
+                         token))))))))
 
 (defun hermes-test--discovery-cache-lifetime (inside-call)
   "Check bootstrap disk isolation when delivery is INSIDE-CALL or deferred."

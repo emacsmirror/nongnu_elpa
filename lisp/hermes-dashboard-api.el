@@ -723,7 +723,8 @@ Defaults to `hermes-emacs/dashboard-tokens' under `XDG_CACHE_HOME' or
 `~/.cache'.  Each dashboard endpoint has its own `.gpg' file named after
 the endpoint URL and a digest of that URL.  An interactively prompted
 token is saved there with Emacs's built-in EPG support and read back on
-later sessions instead of prompting again."
+later sessions, where it is verified against the server before use,
+instead of prompting again."
   :type 'directory
   :group 'hermes-dashboard-transport)
 
@@ -2671,49 +2672,101 @@ a box without usable GnuPG."
                    token))
           (error nil))))))
 
-(defun hermes-dashboard-transport--prompted-session-token (base-url)
-  "Return a session token for BASE-URL from memory, store, or prompt.
+(defun hermes-dashboard-transport--prompt-session-token (base-url key)
+  "Prompt for BASE-URL's session token and save it under KEY.
+Return the token, or nil when prompting is unavailable or cancelled.
+The token is validated syntactically, cached in process memory, and saved
+to the endpoint's encrypted store file through Emacs's built-in EPG
+support when GnuPG is available."
+  (when (and (not noninteractive)
+             (functionp hermes-dashboard-transport-token-prompt-function))
+    (let ((input
+           (condition-case nil
+               (funcall hermes-dashboard-transport-token-prompt-function
+                        (format "Hermes dashboard session token for %s: "
+                                base-url))
+             ((error quit) nil))))
+      (when (stringp input)
+        (let ((token (string-trim input)))
+          (cond
+           ((string-empty-p token) nil)
+           ((not (hermes-dashboard-transport--token-valid-p token))
+            (user-error "Dashboard supplied an invalid session token"))
+           (t
+            (puthash key token
+                     hermes-dashboard-transport--prompted-token-memory)
+            (if (hermes-dashboard-transport--token-store-available-p)
+                (condition-case err
+                    (hermes-dashboard-transport--token-store-save key token)
+                  (error
+                   (message "Could not save Hermes dashboard token: %s"
+                            (error-message-string err))))
+              (message
+               (concat "GnuPG unavailable; keeping Hermes"
+                       " dashboard token in memory only")))
+            token)))))))
+
+(defconst hermes-dashboard-transport--token-check-path "/api/profiles"
+  "Dashboard REST path that rejects a stale session token with HTTP 401.")
+
+(defun hermes-dashboard-transport--validate-session-token-async
+    (base-url token cancel-setter)
+  "Validate TOKEN against the dashboard at BASE-URL asynchronously.
+Return a promise resolving to non-nil when the server accepts TOKEN and
+to nil when it rejects TOKEN with HTTP 401.  Other failures reject.
+CANCEL-SETTER owns the validation request when non-nil."
+  (let ((request
+         (list :url (hermes-dashboard-transport--api-url
+                      base-url hermes-dashboard-transport--token-check-path)
+               :method "GET"
+               :headers (list (cons "X-Hermes-Session-Token" token))
+               :secrets (list token))))
+    (hermes--promise-catch
+     (hermes--promise-map
+      (hermes-dashboard-transport--http-json-request-async
+       request cancel-setter)
+      (lambda (_response) t))
+     (lambda (reason)
+       (if (hermes-dashboard-transport--auth-error-p reason)
+           (hermes--promise-resolved nil)
+         (hermes--promise-rejected reason))))))
+
+(defun hermes-dashboard-transport--prompted-session-token-async
+    (base-url cancel-setter owner-current-p)
+  "Resolve BASE-URL's session token from memory, store, or a prompt.
 Check process memory first, then the endpoint's `.gpg' file under
-`hermes-dashboard-transport-token-store-directory'.  When the file is
-missing, unreadable, or holds an invalid token, prompt interactively and
-save the answer into the encrypted store through Emacs's built-in EPG
-support; the token is also kept in process memory."
+`hermes-dashboard-transport-token-store-directory', verifying a stored
+token against the server.  A missing, unreadable, invalid, or rejected
+token prompts interactively and saves the answer into the encrypted store
+through Emacs's built-in EPG support; the token is kept in process memory.
+CANCEL-SETTER owns the validation request and OWNER-CURRENT-P fences the
+async continuation."
   (let ((key (or (hermes-dashboard-transport--normalize-base-url base-url)
                  base-url)))
-    (or (gethash key hermes-dashboard-transport--prompted-token-memory)
-        (when-let* ((stored
-                     (hermes-dashboard-transport--token-store-read key)))
-          (puthash key stored
-                   hermes-dashboard-transport--prompted-token-memory)
-          stored)
-        (when (and (not noninteractive)
-                   (functionp hermes-dashboard-transport-token-prompt-function))
-          (let ((input
-                 (condition-case nil
-                     (funcall hermes-dashboard-transport-token-prompt-function
-                              (format "Hermes dashboard session token for %s: "
-                                      base-url))
-                   ((error quit) nil))))
-            (when (stringp input)
-              (let ((token (string-trim input)))
-                (cond
-                 ((string-empty-p token) nil)
-                 ((not (hermes-dashboard-transport--token-valid-p token))
-                  (user-error "Dashboard supplied an invalid session token"))
-                 (t
-                  (puthash key token
-                           hermes-dashboard-transport--prompted-token-memory)
-                  (if (hermes-dashboard-transport--token-store-available-p)
-                      (condition-case err
-                          (hermes-dashboard-transport--token-store-save
-                           key token)
-                        (error
-                         (message "Could not save Hermes dashboard token: %s"
-                                  (error-message-string err))))
-                    (message
-                     (concat "GnuPG unavailable; keeping Hermes"
-                             " dashboard token in memory only")))
-                  token)))))))))
+    (or (when-let* ((cached
+                     (gethash
+                      key
+                      hermes-dashboard-transport--prompted-token-memory)))
+          (hermes--promise-resolved cached))
+        (if-let* ((stored (hermes-dashboard-transport--token-store-read key)))
+            (hermes--promise-map
+             (hermes-dashboard-transport--validate-session-token-async
+              base-url stored cancel-setter)
+             (lambda (valid-p)
+               (unless (hermes-dashboard-transport--native-owner-current-p
+                        owner-current-p)
+                 (user-error "Dashboard authentication was superseded"))
+               (if valid-p
+                   (progn
+                     (puthash
+                      key stored
+                      hermes-dashboard-transport--prompted-token-memory)
+                     stored)
+                 (hermes--promise-resolved
+                  (hermes-dashboard-transport--prompt-session-token
+                   base-url key)))))
+          (hermes--promise-resolved
+           (hermes-dashboard-transport--prompt-session-token base-url key))))))
 
 (defun hermes-dashboard-transport--webapp-token (status)
   "Return the Webapp session token for STATUS or locally configured homes.
@@ -2758,20 +2811,39 @@ Webapp page deliberately withholds the token from its HTML."
                 (unless (hermes-dashboard-transport--native-owner-current-p
                          owner-current-p)
                   (user-error "Dashboard authentication was superseded"))
-                (if-let* ((token (or (hermes-dashboard-transport--webapp-token status)
-                                     (hermes-dashboard-transport--prompted-session-token
-                                      base-url))))
+                (if-let* ((token (hermes-dashboard-transport--webapp-token
+                                  status)))
                     (list :token token :kind 'discovered-token)
-                  (user-error "Dashboard did not supply an ungated session token"))))
+                  (hermes--promise-map
+                   (hermes-dashboard-transport--prompted-session-token-async
+                    base-url cancel-setter owner-current-p)
+                   (lambda (token)
+                     (unless
+                         (hermes-dashboard-transport--native-owner-current-p
+                          owner-current-p)
+                       (user-error "Dashboard authentication was superseded"))
+                     (if token
+                         (list :token token :kind 'discovered-token)
+                       (user-error
+                        "Dashboard did not supply an ungated session token"))
+                     )))))
              (lambda (_reason)
                (unless (hermes-dashboard-transport--native-owner-current-p
                         owner-current-p)
                  (user-error "Dashboard authentication was superseded"))
-               (if-let* ((token (or (hermes-dashboard-transport--webapp-session-token)
-                                    (hermes-dashboard-transport--prompted-session-token
-                                     base-url))))
+               (if-let* ((token
+                          (hermes-dashboard-transport--webapp-session-token)))
                    (list :token token :kind 'discovered-token)
-                 (signal (car err) (cdr err))))))))))))
+                 (hermes--promise-map
+                  (hermes-dashboard-transport--prompted-session-token-async
+                   base-url cancel-setter owner-current-p)
+                  (lambda (token)
+                    (unless (hermes-dashboard-transport--native-owner-current-p
+                             owner-current-p)
+                      (user-error "Dashboard authentication was superseded"))
+                    (if token
+                        (list :token token :kind 'discovered-token)
+                      (signal (car err) (cdr err)))))))))))))))
 
 (defun hermes-dashboard-transport--token-async
     (base-url token cancel-setter owner-current-p)
