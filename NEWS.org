@@ -1,6 +1,6 @@
 #+title: emacs-hermes Changelog
 
-* Version 0.9.13 (unreleased)
+* Version 0.9.13 (2026-12-28)
 
   - An interactively prompted dashboard session token is saved to a
     GPG-encrypted per-endpoint file under
