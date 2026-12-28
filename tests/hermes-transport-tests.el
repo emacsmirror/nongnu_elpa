@@ -236,6 +236,9 @@
              (cl-letf (((symbol-function 'auth-source-search)
                         (lambda (&rest _) nil))
                        ((symbol-function
+                         'hermes-dashboard-transport--token-store-available-p)
+                        (lambda () t))
+                       ((symbol-function
                          'hermes-dashboard-transport--token-store-read)
                         (lambda (_url) nil))
                        ((symbol-function
@@ -339,6 +342,38 @@
          (should (equal (hermes-dashboard-transport--prompted-session-token
                          base)
                         token)))))))
+
+(ert-deftest hermes-transport-token-store-without-gpg ()
+  "Without GnuPG, prompted tokens stay in memory and write no store file."
+  (let* ((store (make-temp-file "hermes-token-store-" t))
+         (hermes-dashboard-transport-token-store-directory store)
+         (base "http://127.0.0.1:9119")
+         (token (concat "memory" (make-string 37 ?m)))
+         (prompts 0)
+         (hermes-dashboard-transport--prompted-token-memory
+          (make-hash-table :test #'equal))
+         (hermes-dashboard-transport-token-prompt-function
+          (lambda (_prompt) (cl-incf prompts) token))
+         (noninteractive nil))
+    (unwind-protect
+        (cl-letf (((symbol-function 'epg-make-context)
+                   (lambda (&rest _)
+                     (error "no usable configuration"))))
+          (should-not (hermes-dashboard-transport--token-store-available-p))
+          (should-not (hermes-dashboard-transport--token-store-read base))
+          (should-error (hermes-dashboard-transport--token-store-save
+                         base token)
+                        :type 'user-error)
+          (should (equal (hermes-dashboard-transport--prompted-session-token
+                          base)
+                         token))
+          (should (= prompts 1))
+          (should (equal (hermes-dashboard-transport--prompted-session-token
+                          base)
+                         token))
+          (should (= prompts 1))
+          (should-not (directory-files store nil "[^.]")))
+      (delete-directory store t))))
 
 (ert-deftest hermes-transport-token-store-invalid-reprompts ()
   "An invalid token store file is ignored, prompted again, and replaced."

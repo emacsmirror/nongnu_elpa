@@ -36,7 +36,7 @@
 ;;; Code:
 
 (require 'cl-lib)
-(require 'epg)
+(require 'epg nil t)
 (require 'json)
 (require 'seq)
 (require 'subr-x)
@@ -2560,6 +2560,19 @@ its Hermes home (`HERMES_HOME' or the default `~/.hermes')."
   (and (stringp token)
        (string-match-p hermes-dashboard-transport--token-regexp token)))
 
+(defun hermes-dashboard-transport--token-store-available-p ()
+  "Return non-nil when EPG can reach a usable GnuPG installation.
+Boxes without the `gpg' executable keep prompted tokens in memory only."
+  (and (require 'epg nil t)
+       (condition-case nil
+           (let ((program (epg-context-program
+                           (epg-make-context 'OpenPGP))))
+             (and (stringp program)
+                  (or (file-executable-p program)
+                      (executable-find program))
+                  t))
+         (error nil))))
+
 (defun hermes-dashboard-transport--token-store-file (base-url)
   "Return the encrypted token store file for dashboard BASE-URL.
 The normalized endpoint URL is slugged for readability and suffixed with
@@ -2606,7 +2619,10 @@ every encrypt-capable secret key in the local keyring."
 (defun hermes-dashboard-transport--token-store-save (base-url token)
   "Encrypt TOKEN and write it to BASE-URL's token store file.
 Return the written file name.  The ciphertext is ASCII armored and replaces
-the endpoint's file atomically with owner-only permissions."
+the endpoint's file atomically with owner-only permissions.  Signal a
+`user-error' when GnuPG is not available."
+  (unless (hermes-dashboard-transport--token-store-available-p)
+    (user-error "GnuPG is not available for the dashboard token store"))
   (let* ((file (hermes-dashboard-transport--token-store-file base-url))
          (directory (file-name-directory file))
          (context (epg-make-context 'OpenPGP t))
@@ -2634,23 +2650,25 @@ the endpoint's file atomically with owner-only permissions."
 
 (defun hermes-dashboard-transport--token-store-read (base-url)
   "Return the stored dashboard token for BASE-URL, or nil.
-Missing, unreadable, undecryptable, or malformed files yield nil."
-  (let ((file (hermes-dashboard-transport--token-store-file base-url)))
-    (when (and (file-regular-p file)
-               (not (file-symlink-p file)))
-      (condition-case nil
-          (let* ((cipher
-                  (let ((file-name-handler-alist nil))
-                    (with-temp-buffer
-                      (set-buffer-multibyte nil)
-                      (insert-file-contents-literally file)
-                      (buffer-string))))
-                 (context (epg-make-context 'OpenPGP))
-                 (token (string-trim
-                         (or (epg-decrypt-string context cipher) ""))))
-            (and (hermes-dashboard-transport--token-valid-p token)
-                 token))
-        (error nil)))))
+Missing, unreadable, undecryptable, or malformed files yield nil, as does
+a box without usable GnuPG."
+  (when (hermes-dashboard-transport--token-store-available-p)
+    (let ((file (hermes-dashboard-transport--token-store-file base-url)))
+      (when (and (file-regular-p file)
+                 (not (file-symlink-p file)))
+        (condition-case nil
+            (let* ((cipher
+                    (let ((file-name-handler-alist nil))
+                      (with-temp-buffer
+                        (set-buffer-multibyte nil)
+                        (insert-file-contents-literally file)
+                        (buffer-string))))
+                   (context (epg-make-context 'OpenPGP))
+                   (token (string-trim
+                           (or (epg-decrypt-string context cipher) ""))))
+              (and (hermes-dashboard-transport--token-valid-p token)
+                   token))
+          (error nil))))))
 
 (defun hermes-dashboard-transport--prompted-session-token (base-url)
   "Return a session token for BASE-URL from memory, store, or prompt.
@@ -2684,11 +2702,16 @@ support; the token is also kept in process memory."
                  (t
                   (puthash key token
                            hermes-dashboard-transport--prompted-token-memory)
-                  (condition-case err
-                      (hermes-dashboard-transport--token-store-save key token)
-                    (error
-                     (message "Could not save Hermes dashboard token: %s"
-                              (error-message-string err))))
+                  (if (hermes-dashboard-transport--token-store-available-p)
+                      (condition-case err
+                          (hermes-dashboard-transport--token-store-save
+                           key token)
+                        (error
+                         (message "Could not save Hermes dashboard token: %s"
+                                  (error-message-string err))))
+                    (message
+                     (concat "GnuPG unavailable; keeping Hermes"
+                             " dashboard token in memory only")))
                   token)))))))))
 
 (defun hermes-dashboard-transport--webapp-token (status)
