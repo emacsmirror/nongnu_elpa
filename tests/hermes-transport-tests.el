@@ -400,6 +400,33 @@
           (should-not (directory-files store nil "[^.]")))
       (delete-directory store t))))
 
+(ert-deftest hermes-transport-token-store-reads-through-epa ()
+  "The token store decrypts through EPA synchronously in a temp buffer."
+  (let* ((store (make-temp-file "hermes-token-store-" t))
+         (hermes-dashboard-transport-token-store-directory store)
+         (base "http://127.0.0.1:9119")
+         (token (concat "epa" (make-string 40 ?e)))
+         (file (hermes-dashboard-transport--token-store-file base))
+         (calls nil))
+    (unwind-protect
+        (progn
+          (let ((file-name-handler-alist nil))
+            (with-temp-file file (insert token "\n")))
+          (cl-letf
+              (((symbol-function
+                 'hermes-dashboard-transport--token-store-available-p)
+                (lambda () t))
+               ((symbol-function 'epa-file-insert-file-contents)
+                (lambda (visited &rest _)
+                  (should (null buffer-file-name))
+                  (push visited calls)
+                  (insert token "\n")
+                  (list visited (1+ (length token))))))
+            (should (equal (hermes-dashboard-transport--token-store-read base)
+                           token))
+            (should (equal calls (list file)))))
+      (delete-directory store t))))
+
 (ert-deftest hermes-transport-token-store-invalid-reprompts ()
   "An invalid token store file is ignored, prompted again, and replaced."
   (skip-unless (executable-find "gpg"))

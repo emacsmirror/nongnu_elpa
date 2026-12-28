@@ -6,10 +6,11 @@
     GPG-encrypted per-endpoint file under
     =hermes-dashboard-transport-token-store-directory= through Emacs's
     built-in EPG support, and later sessions read it back instead of
-    prompting again; stored tokens are verified against the server, and a
-    missing, undecryptable, invalid, or server-rejected store file prompts
-    for the token again, and a box without GnuPG keeps the token in memory
-    only
+    prompting again; decryption runs synchronously in a temporary buffer
+    through EPA, which can prompt for the key passphrase.  Stored tokens
+    are verified against the server, and a missing, undecryptable,
+    invalid, or server-rejected store file prompts for the token again,
+    and a box without GnuPG keeps the token in memory only
 
 * Version 0.9.12 (2026-12-28)
 

@@ -37,6 +37,7 @@
 
 (require 'cl-lib)
 (require 'epg nil t)
+(require 'epa-file nil t)
 (require 'json)
 (require 'seq)
 (require 'subr-x)
@@ -2566,6 +2567,7 @@ its Hermes home (`HERMES_HOME' or the default `~/.hermes')."
   "Return non-nil when EPG can reach a usable GnuPG installation.
 Boxes without the `gpg' executable keep prompted tokens in memory only."
   (and (require 'epg nil t)
+       (require 'epa-file nil t)
        (condition-case nil
            (let ((program (epg-context-program
                            (epg-make-context 'OpenPGP))))
@@ -2652,22 +2654,24 @@ the endpoint's file atomically with owner-only permissions.  Signal a
 
 (defun hermes-dashboard-transport--token-store-read (base-url)
   "Return the stored dashboard token for BASE-URL, or nil.
-Missing, unreadable, undecryptable, or malformed files yield nil, as does
-a box without usable GnuPG."
+Read the endpoint's `.gpg' file synchronously in a temporary buffer with
+the `epa-file' handler, so EPA can decrypt it and ask for a passphrase
+when needed.  Missing, unreadable, undecryptable, or malformed files yield
+nil, as does a box without usable GnuPG."
   (when (hermes-dashboard-transport--token-store-available-p)
     (let ((file (hermes-dashboard-transport--token-store-file base-url)))
       (when (and (file-regular-p file)
                  (not (file-symlink-p file)))
         (condition-case nil
-            (let* ((cipher
-                    (let ((file-name-handler-alist nil))
-                      (with-temp-buffer
-                        (set-buffer-multibyte nil)
-                        (insert-file-contents-literally file)
-                        (buffer-string))))
-                   (context (epg-make-context 'OpenPGP))
-                   (token (string-trim
-                           (or (epg-decrypt-string context cipher) ""))))
+            (let ((token
+                   (with-temp-buffer
+                     (let ((epa-inhibit nil)
+                           (file-name-handler-alist
+                            (cons (cons "\\.gpg\\(~\\|\\.~[0-9]+~\\)?\\'"
+                                        'epa-file-handler)
+                                  file-name-handler-alist)))
+                       (insert-file-contents file))
+                     (string-trim (buffer-string)))))
               (and (hermes-dashboard-transport--token-valid-p token)
                    token))
           (error nil))))))
