@@ -221,12 +221,23 @@
     (unwind-protect
         (hermes-test--with-http-server
          (lambda (peer request)
-           (if (string-prefix-p "GET /api/status " request)
-               (hermes-test--http-reply peer 200 "{\"auth_required\":false}")
+           (cond
+            ((string-prefix-p "GET /api/profiles " request)
+             (hermes-test--http-reply
+              peer
+              (if (string-match-p
+                   (concat "X-Hermes-Session-Token: "
+                           (regexp-quote token) "\r")
+                   request)
+                  200 401)
+              "{}"))
+            ((string-prefix-p "GET /api/status " request)
+             (hermes-test--http-reply peer 200 "{\"auth_required\":false}"))
+            (t
              (hermes-test--bootstrap-reply
               peer token 200 nil
               (concat "<script>window.__HERMES_AUTH_REQUIRED__=false;"
-                      "window.__HERMES_UI_SURFACE__=\"webapp\";</script>"))))
+                      "window.__HERMES_UI_SURFACE__=\"webapp\";</script>")))))
          (lambda (base)
            (let ((hermes-dashboard-transport-token-prompt-function
                   (lambda (prompt)
@@ -379,7 +390,11 @@
     (unwind-protect
         (cl-letf (((symbol-function 'epg-make-context)
                    (lambda (&rest _)
-                     (error "no usable configuration"))))
+                     (error "no usable configuration")))
+                  ((symbol-function
+                    'hermes-dashboard-transport--validate-session-token-async)
+                   (lambda (_url _token _cancel)
+                     (hermes--promise-resolved t))))
           (should-not (hermes-dashboard-transport--token-store-available-p))
           (should-not (hermes-dashboard-transport--token-store-read base))
           (should-error (hermes-dashboard-transport--token-store-save
@@ -448,13 +463,18 @@
          (with-temp-file file
            (insert "not a valid encrypted token\n")))
        (should-not (hermes-dashboard-transport--token-store-read base))
-       (let ((promise
-              (hermes-dashboard-transport--prompted-session-token-async
-               base nil nil)))
-         (hermes-test--http-wait
-          (lambda () (not (eq (hermes--promise-state promise) 'pending))))
-         (should (eq (hermes--promise-state promise) 'resolved))
-         (should (equal (hermes--promise-value promise) token)))
+       (cl-letf
+           (((symbol-function
+              'hermes-dashboard-transport--validate-session-token-async)
+             (lambda (_url _token _cancel)
+               (hermes--promise-resolved t))))
+         (let ((promise
+                (hermes-dashboard-transport--prompted-session-token-async
+                 base nil nil)))
+           (hermes-test--http-wait
+            (lambda () (not (eq (hermes--promise-state promise) 'pending))))
+           (should (eq (hermes--promise-state promise) 'resolved))
+           (should (equal (hermes--promise-value promise) token))))
        (should (= prompts 1))
        (let ((hermes-dashboard-transport--prompted-token-memory
               (make-hash-table :test #'equal)))
@@ -510,6 +530,75 @@
                    requests))
           (should (equal (hermes-dashboard-transport--token-store-read base)
                          token))))))))
+
+(ert-deftest hermes-transport-token-store-rejected-prompt-retries ()
+  "An invalid or server-rejected prompted token is announced and re-prompted."
+  (let* ((store (make-temp-file "hermes-token-store-" t))
+         (hermes-dashboard-transport-token-store-directory store)
+         (bad (concat "wrong" (make-string 38 ?w)))
+         (good (concat "right" (make-string 38 ?r)))
+         (answers (list "not a token" bad good))
+         (prompts 0)
+         (messages nil)
+         (saved nil)
+         (hermes-dashboard-transport--prompted-token-memory
+          (make-hash-table :test #'equal))
+         (hermes-dashboard-transport-token-prompt-function
+          (lambda (_prompt)
+            (cl-incf prompts)
+            (pop answers)))
+         (noninteractive nil))
+    (unwind-protect
+        (hermes-test--with-http-server
+         (lambda (peer request)
+           (if (string-prefix-p "GET /api/profiles " request)
+               (hermes-test--http-reply
+                peer
+                (if (string-match-p
+                     (concat "X-Hermes-Session-Token: "
+                             (regexp-quote good) "\r")
+                     request)
+                    200 401)
+                "{}")
+             (hermes-test--http-reply peer 404 "{}")))
+         (lambda (base)
+           (cl-letf (((symbol-function
+                       'hermes-dashboard-transport--token-store-available-p)
+                      (lambda () t))
+                     ((symbol-function
+                       'hermes-dashboard-transport--token-store-read)
+                      (lambda (_url) nil))
+                     ((symbol-function
+                       'hermes-dashboard-transport--token-store-save)
+                      (lambda (_url token) (setq saved token)))
+                     ((symbol-function 'message)
+                      (lambda (format-string &rest args)
+                        (push (apply #'format format-string args) messages))))
+             (let ((promise
+                    (hermes-dashboard-transport--prompted-session-token-async
+                     base nil nil)))
+               (hermes-test--http-wait
+                (lambda ()
+                  (not (eq (hermes--promise-state promise) 'pending))))
+               (ert-info ((format "Result: %S"
+                                  (hermes--promise-value promise)))
+                 (should (eq (hermes--promise-state promise) 'resolved))
+                 (should (equal (hermes--promise-value promise) good))))
+             (should (= prompts 3))
+             (should (equal saved good))
+             (should (cl-some (lambda (text)
+                                (string-match-p
+                                 "Invalid dashboard session token" text))
+                              messages))
+             (should (cl-some (lambda (text)
+                                (string-match-p "rejected" text))
+                              messages))
+             (should
+              (equal (gethash
+                      (hermes-dashboard-transport--normalize-base-url base)
+                      hermes-dashboard-transport--prompted-token-memory)
+                     good)))))
+      (delete-directory store t))))
 
 (defun hermes-test--discovery-cache-lifetime (inside-call)
   "Check bootstrap disk isolation when delivery is INSIDE-CALL or deferred."

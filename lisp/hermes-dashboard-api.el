@@ -705,9 +705,10 @@ Return a promise of the response plist.  CANCEL-SETTER owns cancellation."
 (defcustom hermes-dashboard-transport-token-prompt-function #'read-passwd
   "Function used to read an explicit dashboard session token.
 Called with one prompt string when loopback discovery cannot read the token
-from the dashboard HTML or the local Webapp credential file.  The token is
-kept in process memory and saved to the endpoint's encrypted token store
-file through Emacs's built-in EPG support."
+from the dashboard HTML or the local Webapp credential file.  The answer is
+validated against the server before it is kept in process memory and saved
+to the endpoint's encrypted token store file through Emacs's built-in EPG
+support; a rejected token is announced and prompted again."
   :type 'function
   :group 'hermes-dashboard-transport)
 
@@ -2676,12 +2677,10 @@ nil, as does a box without usable GnuPG."
                    token))
           (error nil))))))
 
-(defun hermes-dashboard-transport--prompt-session-token (base-url key)
-  "Prompt for BASE-URL's session token and save it under KEY.
-Return the token, or nil when prompting is unavailable or cancelled.
-The token is validated syntactically, cached in process memory, and saved
-to the endpoint's encrypted store file through Emacs's built-in EPG
-support when GnuPG is available."
+(defun hermes-dashboard-transport--prompt-session-token-input (base-url)
+  "Prompt for BASE-URL's session token and return the trimmed answer.
+Return nil when prompting is unavailable, cancelled, or answered with an
+empty string.  The answer is not checked or saved here."
   (when (and (not noninteractive)
              (functionp hermes-dashboard-transport-token-prompt-function))
     (let ((input
@@ -2692,23 +2691,60 @@ support when GnuPG is available."
              ((error quit) nil))))
       (when (stringp input)
         (let ((token (string-trim input)))
-          (cond
-           ((string-empty-p token) nil)
-           ((not (hermes-dashboard-transport--token-valid-p token))
-            (user-error "Dashboard supplied an invalid session token"))
-           (t
-            (puthash key token
-                     hermes-dashboard-transport--prompted-token-memory)
-            (if (hermes-dashboard-transport--token-store-available-p)
-                (condition-case err
-                    (hermes-dashboard-transport--token-store-save key token)
-                  (error
-                   (message "Could not save Hermes dashboard token: %s"
-                            (error-message-string err))))
-              (message
-               (concat "GnuPG unavailable; keeping Hermes"
-                       " dashboard token in memory only")))
-            token)))))))
+          (and (not (string-empty-p token)) token))))))
+
+(defun hermes-dashboard-transport--save-prompted-token (key token)
+  "Cache TOKEN in process memory under KEY, save it, and return it.
+The token is written to the endpoint's encrypted store file through
+Emacs's built-in EPG support when GnuPG is available."
+  (puthash key token hermes-dashboard-transport--prompted-token-memory)
+  (if (hermes-dashboard-transport--token-store-available-p)
+      (condition-case err
+          (hermes-dashboard-transport--token-store-save key token)
+        (error
+         (message "Could not save Hermes dashboard token: %s"
+                  (error-message-string err))))
+    (message
+     (concat "GnuPG unavailable; keeping Hermes"
+             " dashboard token in memory only")))
+  token)
+
+(defun hermes-dashboard-transport--prompt-session-token-async
+    (base-url key cancel-setter owner-current-p)
+  "Prompt for BASE-URL's session token until the server accepts it.
+Validate every answer against the dashboard asynchronously before saving
+it: a syntactically invalid answer or an HTTP 401 rejection is announced
+with a message and prompted again; other validation failures reject the
+promise.  Resolve to the accepted token, or nil when prompting is
+unavailable or cancelled.  The accepted token is cached in process memory
+under KEY and saved to the endpoint's encrypted store file when GnuPG is
+available.  CANCEL-SETTER owns the validation request and
+OWNER-CURRENT-P fences every async continuation."
+  (cl-labels
+      ((ask ()
+         (let ((token
+                (hermes-dashboard-transport--prompt-session-token-input
+                 base-url)))
+           (cond
+            ((null token) (hermes--promise-resolved nil))
+            ((not (hermes-dashboard-transport--token-valid-p token))
+             (message "Invalid dashboard session token; try again")
+             (ask))
+            (t
+             (hermes--promise-map
+              (hermes-dashboard-transport--validate-session-token-async
+               base-url token cancel-setter)
+              (lambda (valid-p)
+                (unless (hermes-dashboard-transport--native-owner-current-p
+                         owner-current-p)
+                  (user-error "Dashboard authentication was superseded"))
+                (if valid-p
+                    (hermes-dashboard-transport--save-prompted-token
+                     key token)
+                  (message
+                   "Dashboard rejected the session token; try again")
+                  (ask)))))))))
+    (ask)))
 
 (defconst hermes-dashboard-transport--token-check-path "/api/profiles"
   "Dashboard REST path that rejects a stale session token with HTTP 401.")
@@ -2741,8 +2777,10 @@ CANCEL-SETTER owns the validation request when non-nil."
 Check process memory first, then the endpoint's `.gpg' file under
 `hermes-dashboard-transport-token-store-directory', verifying a stored
 token against the server.  A missing, unreadable, invalid, or rejected
-token prompts interactively and saves the answer into the encrypted store
-through Emacs's built-in EPG support; the token is kept in process memory.
+token prompts interactively; the answer is validated against the server
+before it is saved into the encrypted store through Emacs's built-in EPG
+support, and a rejected answer is announced and prompted again.  The
+accepted token is kept in process memory.
 CANCEL-SETTER owns the validation request and OWNER-CURRENT-P fences the
 async continuation."
   (let ((key (or (hermes-dashboard-transport--normalize-base-url base-url)
@@ -2766,11 +2804,10 @@ async continuation."
                       key stored
                       hermes-dashboard-transport--prompted-token-memory)
                      stored)
-                 (hermes--promise-resolved
-                  (hermes-dashboard-transport--prompt-session-token
-                   base-url key)))))
-          (hermes--promise-resolved
-           (hermes-dashboard-transport--prompt-session-token base-url key))))))
+                 (hermes-dashboard-transport--prompt-session-token-async
+                  base-url key cancel-setter owner-current-p))))
+          (hermes-dashboard-transport--prompt-session-token-async
+           base-url key cancel-setter owner-current-p)))))
 
 (defun hermes-dashboard-transport--webapp-token (status)
   "Return the Webapp session token for STATUS or locally configured homes.
