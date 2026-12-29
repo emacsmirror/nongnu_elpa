@@ -1,6 +1,6 @@
 #+title: emacs-hermes Changelog
 
-* Version 0.9.14 (unreleased)
+* Version 0.9.14 (2026-12-29)
 
   - A prompted dashboard session token is validated against the server
     before it is saved to memory or the encrypted token store; an
