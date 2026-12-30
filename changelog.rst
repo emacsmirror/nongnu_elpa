@@ -3,6 +3,12 @@
 Change Log
 ##########
 
+- In Development
+
+  - Fix marker adjustments accumulating in saved undo data,
+    growing with every session a file was edited in.
+    This was most noticeable when aligning ``org-mode`` tables.
+
 - Version 0.8 (2026-02-09)
 
   - Fix undo session files using wrong extension (``.nil`` instead of writing ``.el`` files).

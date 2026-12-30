@@ -234,11 +234,18 @@ ignoring all branches that aren't included in the current undo state."
 ;; Undo Encode/Decode Functionality
 
 (defun undo-fu-session--walk-tree (fn tree)
-  "Operate recursively on undo-list, calling FN on each element of TREE."
+  "Operate recursively on undo-list, calling FN on each element of TREE.
+
+FN is called with the element and a sentinel,
+list elements are left out when FN returns the sentinel.
+FN itself is used as the sentinel since it's never part of TREE.
+
+FN must not return the sentinel for TREE itself or the tail of a dotted list,
+these aren't list elements so the sentinel would end up in the result."
   (declare (important-return-value t))
   (cond
    ((consp tree)
-    (let ((value (funcall fn tree)))
+    (let ((value (funcall fn tree fn)))
       (cond
        ((eq value tree)
         (let* ((cons (cons (undo-fu-session--walk-tree fn (car tree)) nil))
@@ -247,56 +254,127 @@ ignoring all branches that aren't included in the current undo state."
             (let ((cdr (cdr tree)))
               (cond
                ((consp cdr)
-                (let ((next (cons (undo-fu-session--walk-tree fn (car cdr)) nil)))
-                  (setcdr cur next)
-                  (setq cur next)
+                (let ((elem (undo-fu-session--walk-tree fn (car cdr))))
+                  (unless (eq elem fn)
+                    (setq cur (setcdr cur (cons elem nil))))
                   (setq tree cdr)))
                (t
                 (setcdr cur (undo-fu-session--walk-tree fn cdr))
                 (setq tree nil)))))
-          cons))
+          (cond
+           ;; The first element was skipped.
+           ((eq (car cons) fn)
+            (cdr cons))
+           (t
+            cons))))
        (t
         value))))
+   ;; Boundaries & the end of lists, check early as these are common.
+   ((null tree)
+    nil)
    ((vectorp tree)
-    (let ((value (funcall fn tree)))
+    (let ((value (funcall fn tree fn)))
       (cond
        ((eq value tree)
         (let* ((length (length tree))
                (vector (make-vector length nil)))
           (dotimes (i length)
-            (aset vector i (undo-fu-session--walk-tree fn (aref tree i))))
+            (let ((elem (undo-fu-session--walk-tree fn (aref tree i))))
+              ;; Vector elements can't be left out, leave as nil.
+              (unless (eq elem fn)
+                (aset vector i elem))))
           vector))
        (t
         value))))
-   (tree
-    (funcall fn tree))))
+   (t
+    (funcall fn tree fn))))
+
+(defun undo-fu-session--encode-steps-ensure (list-src list-dst)
+  "Ensure undo steps from LIST-SRC haven't been left empty in LIST-DST.
+
+LIST-DST is the encoded copy of LIST-SRC, where elements may have been skipped.
+Return LIST-DST with a placeholder added to each step that was left empty,
+so the number of undo steps matches LIST-SRC."
+  (declare (important-return-value t))
+  ;; NOTE: `undo-equiv-table' is stored using step indices, so a step left
+  ;; without elements would offset every step after it, making undo use the wrong steps.
+  ;; In practice this isn't expected, see the notes on skipping elements in
+  ;; `undo-fu-session--encode'. Keep the check since it's cheap
+  ;; and mismatching indices would be difficult to track down.
+  ;;
+  ;; Boundaries are never skipped, so both lists can be stepped over together.
+  (let* ((dst-head (cons nil list-dst))
+         ;; The cell before the current position, so a placeholder can be inserted.
+         (dst-prev dst-head))
+    (while list-src
+      (let ((src-is-empty (null (car list-src)))
+            (dst-is-empty (null (cadr dst-prev))))
+        ;; Step to the boundary.
+        (while (car list-src)
+          (setq list-src (cdr list-src)))
+        (while (cadr dst-prev)
+          (setq dst-prev (cdr dst-prev)))
+        (when (and dst-is-empty (null src-is-empty))
+          ;; Use the same no-op element `primitive-undo' adds to `buffer-undo-list'.
+          (setq dst-prev (setcdr dst-prev (cons (list 'apply 'cdr nil) (cdr dst-prev)))))
+        ;; Step over the boundary.
+        (setq list-src (cdr list-src))
+        (setq dst-prev (cdr dst-prev))))
+    (cdr dst-head)))
 
 (defun undo-fu-session--encode (tree)
-  "Encode TREE so that it can be stored as a file."
+  "Encode TREE so that it can be stored as a file.
+
+Elements that have no effect once recovered are skipped,
+without changing the number of undo steps."
   (declare (important-return-value t) (side-effect-free error-free))
   (cond
    ((eq t tree)
     ;; Special exception for a single t value (happens with `pending-undo-list').
     t)
    (t
-    (undo-fu-session--walk-tree
-     (lambda (a)
-       (cond
-        ((markerp a)
-         (cons
+    (undo-fu-session--encode-steps-ensure
+     tree
+     (undo-fu-session--walk-tree
+      (lambda (a skip-sentinel)
+        (cond
+         ((consp a)
+          ;; Check for elements to skip.
+          ;;
+          ;; NOTE: a placeholder is added to any undo step left without elements,
+          ;; see `undo-fu-session--encode-steps-ensure'.
           (cond
-           ((marker-insertion-type a)
-            'marker*)
+           ;; Skip `(MARKER . ADJUSTMENT)', as they have no effect once recovered,
+           ;; only the undo list references the recovered marker.
+           ;; Worse, every deletion over it records another adjustment,
+           ;; accumulating with each session (in practice dozens per deletion).
+           ;; Garbage collection also removes these, but not from nested lists.
+           ;;
+           ;; Adjustments are always recorded with the deletion they belong to,
+           ;; so in practice they're never the only elements in an undo step.
+           ;;
+           ;; In theory this could match other data, a text property value
+           ;; or an argument to `apply' for example, causing undo to fail.
+           ;; Very unlikely as it would have to be a marker & integer pair.
+           ((and (markerp (car a)) (integerp (cdr a)))
+            skip-sentinel)
            (t
-            'marker))
-          (marker-position a)))
-        ((overlayp a)
-         (list 'overlay (overlay-start a) (overlay-end a)))
-        ((stringp a)
-         (substring-no-properties a))
-        (t
-         a)))
-     tree))))
+            a)))
+         ((markerp a)
+          (cons
+           (cond
+            ((marker-insertion-type a)
+             'marker*)
+            (t
+             'marker))
+           (marker-position a)))
+         ((overlayp a)
+          (list 'overlay (overlay-start a) (overlay-end a)))
+         ((stringp a)
+          (substring-no-properties a))
+         (t
+          a)))
+      tree)))))
 
 (defun undo-fu-session--decode (tree)
   "Decode TREE so that it can be recovered as undo data."
@@ -308,7 +386,7 @@ ignoring all branches that aren't included in the current undo state."
     t)
    (t
     (undo-fu-session--walk-tree
-     (lambda (a)
+     (lambda (a _skip-sentinel)
        (cond
         ((consp a)
          (cond
@@ -696,11 +774,17 @@ Argument PENDING-LIST a `pending-undo-list' compatible list."
                  (undo-fu-session--linear-undo-list buffer-undo-list undo-equiv-table))))
          ;; Full non-linear history (full undo/redo).
          (t
-          (setq emacs-buffer-undo-list (undo-fu-session--encode buffer-undo-list))
-          (setq emacs-pending-undo-list (undo-fu-session--encode pending-undo-list))
-          (setq emacs-undo-equiv-table
-                (undo-fu-session--equivtable-encode
-                 undo-equiv-table buffer-undo-list pending-undo-list))))
+          ;; NOTE: reference the undo list until its steps have been indexed.
+          ;; Otherwise garbage collection may remove marker adjustments from the
+          ;; buffer's undo list once it's been encoded. When these are the only elements
+          ;; in a step, the indices would no longer match the encoded steps.
+          ;; Unlikely, see `undo-fu-session--encode-steps-ensure'.
+          (let ((undo-list buffer-undo-list))
+            (setq emacs-buffer-undo-list (undo-fu-session--encode undo-list))
+            (setq emacs-pending-undo-list (undo-fu-session--encode pending-undo-list))
+            (setq emacs-undo-equiv-table
+                  (undo-fu-session--equivtable-encode
+                   undo-equiv-table undo-list pending-undo-list)))))
 
         (setq content-header
               (list (cons 'buffer-size (buffer-size)) (cons 'buffer-checksum (sha1 buffer))))
