@@ -10,6 +10,7 @@ Change Log
     This was most noticeable when aligning ``org-mode`` tables.
   - Fix ``undo-fu-session-compression-update`` replacing newer undo data with stale data.
   - Fix error saving undo data with Emacs 28 when byte-compiled (regression in version 0.8).
+  - Fix ``undo-fu-session-file-limit`` keeping one more file than the limit.
 
 - Version 0.8 (2026-02-09)
 

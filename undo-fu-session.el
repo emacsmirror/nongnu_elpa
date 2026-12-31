@@ -784,6 +784,7 @@ Return the file sizes as a cons cell (FILE-SRC . FILE-DST) or nil when stale."
         (undo-file nil)
         (content-header nil)
         (content-data nil)
+        (file-limit-enforce nil)
 
         ;; Ensure we can include undo information for the buffer being operated on, see #3.
         (coding-system-for-write buffer-file-coding-system)
@@ -838,9 +839,7 @@ Return the file sizes as a cons cell (FILE-SRC . FILE-DST) or nil when stale."
 
       ;; Only enforce the file limit when saving new files,
       ;; this avoids scanning the undo session directory on every successive save.
-      (when undo-fu-session-file-limit
-        (unless (file-exists-p undo-file)
-          (undo-fu-session--file-limit-enforce)))
+      (setq file-limit-enforce (and undo-fu-session-file-limit (null (file-exists-p undo-file))))
 
       (undo-fu-session--with-auto-compression-mode
         (with-temp-buffer
@@ -866,8 +865,12 @@ Return the file sizes as a cons cell (FILE-SRC . FILE-DST) or nil when stale."
           ;; In summary, we would either have to lock both files at once, or locking
           ;; when writing undo data is close to useless.
           (let ((create-lockfiles nil))
-            (write-region nil nil undo-file nil 0))
-          t)))))
+            (write-region nil nil undo-file nil 0))))
+
+      ;; Run after writing so the new file is included in the limit.
+      (when file-limit-enforce
+        (undo-fu-session--file-limit-enforce))
+      t)))
 
 (defun undo-fu-session--save-safe ()
   "Public save function, typically called by `write-file-functions'."
