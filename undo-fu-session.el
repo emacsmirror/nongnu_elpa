@@ -41,7 +41,9 @@
 
 (eval-when-compile
   ;; For `pcase-dolist'.
-  (require 'pcase))
+  (require 'pcase)
+  ;; For `when-let*', only needed before Emacs 29.
+  (require 'subr-x))
 
 
 ;; ---------------------------------------------------------------------------
