@@ -1,4 +1,8 @@
 # -*- mode: org -*-
+* v1.1.7    UNRELEASED
+
+- Stopped testing obsolete ~cond-let--and>~.
+
 * v1.1.6    2027-01-01
 
 - ~cond-let--and>~ is declared obsolete now.  It will be removed in

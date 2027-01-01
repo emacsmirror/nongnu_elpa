@@ -288,27 +288,6 @@
       (and $
            (+ $ 2)))))
 
-(ert-deftest cond-let-test--106-expand--and> ()
-  (cond-let-test--macroexpansion nil 6
-
-    (and> (+ 0 1)
-          (+ $ 2)
-          (+ $ 3))
-
-    (let* (($ (+ 0 1))
-           ($ (and $ (+ $ 2))))
-      (and $
-           (+ $ 3))))
-
-  (cond-let-test--macroexpansion nil 4
-
-    (and> (+ 1 1)
-          (+ $ 2))
-
-    (let (($ (+ 1 1)))
-      (and $
-           (+ $ 2)))))
-
 (ert-deftest cond-let-test--107-expand--thread$ ()
   (cond-let-test--macroexpansion nil 6
 
@@ -528,7 +507,6 @@
 
 ;; Local Variables:
 ;; read-symbol-shorthands: (
-;;   ("and>"       . "cond-let--and>")
 ;;   ("and$"       . "cond-let--and$")
 ;;   ("thread$"    . "cond-let--thread$")
 ;;   ("when$"      . "cond-let--when$")
