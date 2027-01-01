@@ -561,16 +561,14 @@ To add these keywords, add this to your configuration:
 
 ;;; Compatibility
 
-(defalias 'cond-let--and> #'cond-let--and$
-  "Instead of this alias, use `cond-let--and$' via `and$' shorthand.
+(define-obsolete-function-alias 'cond-let--and> #'cond-let--and$
+  "cond-let 1.1.6"
+  "Instead of this alias, use `cond-let--and$' via the `and$' shorthand.
 
-This alias will likely be declared obsolete in 2027.  If you would like
-to continue to use it, please get in contact before then.  This alias
-might eventually be removed altogether; again subject to user feedback.
-
-If you do not care about the symbol `cond-let--and>', but want to keep
-using the respective `and>' shorthand, you can future-proof that now,
-by changing the shorthand definition to (\"and>\" . \"cond-let--and$\").")
+This alias is going be removed in the second half of 2027.  If you would
+like to keep using the shorthand `and>', instead of `and$', then use the
+shorthand definition (\"and>\" . \"cond-let--and$\"), which will continue to
+work.  Doing so is discouraged.")
 
 (provide 'cond-let)
 ;;; cond-let.el ends here

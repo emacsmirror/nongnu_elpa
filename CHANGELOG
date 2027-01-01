@@ -1,4 +1,9 @@
 # -*- mode: org -*-
+* v1.1.6    UNRELEASED
+
+- ~cond-let--and>~ is declared obsolete now.  It will be removed in
+  the second half of 2027.
+
 * v1.1.5    2026-10-01
 
 - Added readme badges.  c737a26
