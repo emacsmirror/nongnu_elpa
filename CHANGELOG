@@ -1,7 +1,7 @@
 # -*- mode: org -*-
-* v1.1.7    UNRELEASED
+* v1.1.7    2027-01-01
 
-- Stopped testing obsolete ~cond-let--and>~.
+- Stopped testing obsolete ~cond-let--and>~.  f45bfbc
 
 * v1.1.6    2027-01-01
 
